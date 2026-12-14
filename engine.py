@@ -51,6 +51,7 @@ SOURCES = {
     "alpaca_crypto":   {"label": "Alpaca Crypto",         "exchange": "ALPACA",  "asset": "crypto",         "example": "BTC/USD"},
     "alpaca_option":   {"label": "Alpaca Option contract", "exchange": "ALPACA", "asset": "option",         "example": "QQQ261218C00600000"},
     "tiger_stock":     {"label": "Tiger Stock (demo account data)", "exchange": "TIGER", "asset": "stock", "example": "QQQ"},
+    "tiger_option":    {"label": "Tiger Option contract", "exchange": "TIGER", "asset": "option", "example": "QQQ261218C00640000"},
     "demo":            {"label": "Demo (random data)",    "exchange": "DEMO",    "asset": "demo",           "example": "DEMO"},
 }
 
@@ -59,6 +60,8 @@ BINANCE_FUT = os.getenv("BINANCE_FUTURES_URL", "https://fapi.binance.com").rstri
 ALPACA_DATA = os.getenv("ALPACA_DATA_URL", "https://data.alpaca.markets").rstrip("/")
 # Tiger candles come from a read-only service next to this app; it holds the Tiger login, this app never sees it
 TIGER_BARS = os.getenv("TIGER_BARS_URL", "").rstrip("/")
+# Where option chains and quotes come from: "alpaca" (default) or "tiger". A strategy picks it with the Param "option_source".
+OPTION_SOURCE = "alpaca"
 
 HTTP = requests.Session()
 HTTP.headers["User-Agent"] = "py-signal-hub/1.0"
@@ -151,12 +154,24 @@ def fetch_alpaca(kind: str, symbol: str, tf: str, limit: int) -> pd.DataFrame:
     return _to_frame(rows)
 
 
-def fetch_tiger(symbol: str, tf: str, limit: int) -> pd.DataFrame:
+def _tiger_get(path: str, params: dict) -> dict:
     if not TIGER_BARS:
         raise RuntimeError("TIGER_BARS_URL is not set (Tiger data is not set up on this server)")
-    data = _get(f"{TIGER_BARS}/bars", {"symbol": symbol.upper().replace(" ", ""), "tf": tf, "limit": limit + 1})
+    return _get(f"{TIGER_BARS}{path}", params)
+
+
+def _tiger_frame(data: dict) -> pd.DataFrame:
     return _to_frame([(pd.Timestamp(x["t"], unit="ms", tz="UTC"), x["o"], x["h"], x["l"], x["c"], x.get("v", 0))
                       for x in data.get("bars", [])])
+
+
+def fetch_tiger(symbol: str, tf: str, limit: int) -> pd.DataFrame:
+    return _tiger_frame(_tiger_get("/bars", {"symbol": symbol.upper().replace(" ", ""), "tf": tf, "limit": limit + 1}))
+
+
+def fetch_tiger_option(symbol: str, tf: str, limit: int) -> pd.DataFrame:
+    """Candles of one option contract (QQQ261218C00640000). Tiger has 1m 5m 15m 30m 1h and 1d for options."""
+    return _tiger_frame(_tiger_get("/option-bars", {"symbol": symbol.upper().replace(" ", ""), "tf": tf, "limit": limit + 1}))
 
 
 def fetch_demo(symbol: str, tf: str, limit: int) -> pd.DataFrame:
@@ -197,6 +212,8 @@ def fetch_candles(source: str, symbol: str, tf: str, limit: int = 300) -> pd.Dat
         df = fetch_alpaca("option", symbol, tf, limit)
     elif source == "tiger_stock":
         df = fetch_tiger(symbol, tf, limit)
+    elif source == "tiger_option":
+        df = fetch_tiger_option(symbol, tf, limit)
     elif source == "demo":
         df = fetch_demo(symbol, tf, limit)
     else:
@@ -287,8 +304,38 @@ def et_today() -> date:
     return datetime.now(NY).date()
 
 
+def _tiger_option_chain(underlying, type=None, expiration=None, expiration_gte=None,
+                        expiration_lte=None, strike_gte=None, strike_lte=None, max_expiries=3) -> list[dict]:
+    """The same list as the Alpaca chain, from Tiger: the nearest `max_expiries` expiries inside the window."""
+    u = underlying.upper()
+    if expiration:
+        dates = [str(expiration)]
+    else:
+        lo = str(expiration_gte or et_today().isoformat())
+        hi = str(expiration_lte) if expiration_lte else None
+        dates = [d for d in _tiger_get("/option-expirations", {"underlying": u}).get("dates", [])
+                 if d >= lo and (hi is None or d <= hi)][:max_expiries]
+    out = []
+    for d in dates:
+        p = {"underlying": u, "expiry": d}
+        if type:
+            p["right"] = type
+        if strike_gte is not None:
+            p["minStrike"] = strike_gte
+        if strike_lte is not None:
+            p["maxStrike"] = strike_lte
+        for r in _tiger_get("/option-chain", p).get("rows", []):
+            out.append({"symbol": r["symbol"], "underlying": u, "expiry": r.get("expiry") or d, "type": r["type"],
+                        "strike": r["strike"], "bid": r.get("bid"), "ask": r.get("ask"), "last": r.get("last"),
+                        "delta": r.get("delta"), "iv": r.get("iv")})
+    out.sort(key=lambda c: (c["expiry"], c["type"], c["strike"]))
+    return out
+
+
 def option_chain(underlying, type=None, expiration=None, expiration_gte=None,
-                 expiration_lte=None, strike_gte=None, strike_lte=None) -> list[dict]:
+                 expiration_lte=None, strike_gte=None, strike_lte=None, source=None) -> list[dict]:
+    if (source or OPTION_SOURCE) == "tiger":
+        return _tiger_option_chain(underlying, type, expiration, expiration_gte, expiration_lte, strike_gte, strike_lte)
     hdr = _alpaca_headers()
     if not hdr:
         raise RuntimeError("ALPACA_KEY_ID / ALPACA_SECRET_KEY are not set (required for option chains)")
@@ -349,8 +396,16 @@ def _mid(q: dict):
     return q.get("last")
 
 
-def option_snapshots(symbols) -> dict:
+def option_snapshots(symbols, source=None) -> dict:
     """Latest bid/ask/last/mid for specific option contracts."""
+    if (source or OPTION_SOURCE) == "tiger":
+        out, symbols = {}, list(dict.fromkeys(symbols))
+        for i in range(0, len(symbols), 8):
+            for q in _tiger_get("/option-quotes", {"symbols": ",".join(symbols[i:i + 8])}).get("quotes", []):
+                rec = {"bid": q.get("bid"), "ask": q.get("ask"), "last": q.get("last")}
+                rec["mid"] = _mid(rec)
+                out[q["symbol"]] = rec
+        return out
     hdr = _alpaca_headers()
     if not hdr:
         raise RuntimeError("ALPACA_KEY_ID / ALPACA_SECRET_KEY are not set (required for option quotes)")
@@ -517,6 +572,8 @@ class Ctx:
         self.source = job["source"]
         self.timeframe = job["timeframe"]
         self.params = job.get("params") or {}
+        global OPTION_SOURCE
+        OPTION_SOURCE = "tiger" if str(self.params.get("option_source") or "").lower() == "tiger" else "alpaca"
         self.state = state                # dict, saved between runs (JSON-serialisable values only)
         self.position = position          # net qty implied by this strategy's past signals
         self.replay = replay
