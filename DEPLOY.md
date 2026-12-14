@@ -28,7 +28,7 @@ The Hub runs strategy code, so both must stay private. The app runs in a locked 
 |---|---|
 | Binance spot and futures | Through the server's own tunnel (this server's country is refused by Binance directly). No key needed. |
 | Alpaca stock, crypto, option | Paper keys kept on the server. |
-| Tiger stock | From a separate read-only candle service on the server. It holds the Tiger login; the Hub never sees it. Stocks only. |
+| Tiger stock | From a separate read-only candle service on the server, which gets them from the server's shared market-data service. The Hub never sees any Tiger login. Stocks only; timeframes 1m, 5m, 15m, 30m, 1h, 1d. |
 | Demo | Built-in random data. |
 
 ## Settings and keys (server only)
@@ -41,4 +41,4 @@ The compose file, the container limits and the tunnels are the server's own: cha
 - A failed build keeps the old version running. Logs: `docker logs tradinghub`.
 - If Binance or Tiger candles stop loading, ask the server admin to check the tunnel and candle containers
   (`tradinghub-binance-spot`, `tradinghub-binance-futures`, `tradinghub-tiger-bars`).
-- Tiger candles are limited to a small number of calls a minute because the Tiger login is shared with other programs.
+- Tiger candles are limited to a small number of requests a minute because the Tiger login is shared with other programs.
