@@ -1,0 +1,874 @@
+"""
+Python Signal Hub — strategy engine.
+
+Market data (Binance spot/futures, Alpaca stock/crypto/option), indicator
+helpers, option-chain helpers and the strategy runner.
+
+The web app runs this file as a separate process for every strategy run:
+
+    python engine.py  < job.json
+
+so a crashing, slow or looping strategy can never take the server down.
+The result is printed on the last line, prefixed with __RESULT__.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import math
+import os
+import re
+import sys
+import traceback
+from datetime import date, datetime, timedelta, timezone
+
+import numpy as np
+import pandas as pd
+import requests
+
+try:
+    from zoneinfo import ZoneInfo
+    NY = ZoneInfo("America/New_York")
+except Exception:  # pragma: no cover
+    NY = timezone(timedelta(hours=-5))
+
+# --------------------------------------------------------------------------- #
+# Config
+# --------------------------------------------------------------------------- #
+TF_SECONDS = {
+    "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
+    "1h": 3600, "2h": 7200, "4h": 14400, "1d": 86400,
+}
+ALPACA_TF = {
+    "1m": "1Min", "3m": "3Min", "5m": "5Min", "15m": "15Min", "30m": "30Min",
+    "1h": "1Hour", "2h": "2Hour", "4h": "4Hour", "1d": "1Day",
+}
+SOURCES = {
+    "binance_spot":    {"label": "Binance Spot",          "exchange": "BINANCE", "asset": "crypto",         "example": "BTCUSDT"},
+    "binance_futures": {"label": "Binance USDT-M Futures", "exchange": "BINANCE", "asset": "crypto_futures", "example": "BTCUSDT"},
+    "alpaca_stock":    {"label": "Alpaca Stock",          "exchange": "ALPACA",  "asset": "stock",          "example": "QQQ"},
+    "alpaca_crypto":   {"label": "Alpaca Crypto",         "exchange": "ALPACA",  "asset": "crypto",         "example": "BTC/USD"},
+    "alpaca_option":   {"label": "Alpaca Option contract", "exchange": "ALPACA", "asset": "option",         "example": "QQQ261218C00600000"},
+    "demo":            {"label": "Demo (random data)",    "exchange": "DEMO",    "asset": "demo",           "example": "DEMO"},
+}
+
+BINANCE_SPOT = os.getenv("BINANCE_SPOT_URL", "https://api.binance.com").rstrip("/")
+BINANCE_FUT = os.getenv("BINANCE_FUTURES_URL", "https://fapi.binance.com").rstrip("/")
+ALPACA_DATA = os.getenv("ALPACA_DATA_URL", "https://data.alpaca.markets").rstrip("/")
+
+HTTP = requests.Session()
+HTTP.headers["User-Agent"] = "py-signal-hub/1.0"
+
+
+def _alpaca_headers() -> dict:
+    k, s = os.getenv("ALPACA_KEY_ID"), os.getenv("ALPACA_SECRET_KEY")
+    return {"APCA-API-KEY-ID": k, "APCA-API-SECRET-KEY": s} if k and s else {}
+
+
+def _get(url, params=None, headers=None):
+    r = HTTP.get(url, params=params, headers=headers or {}, timeout=20)
+    if r.status_code >= 400:
+        raise RuntimeError(f"GET {url} -> HTTP {r.status_code}: {r.text[:300]}")
+    return r.json()
+
+
+def _to_frame(rows) -> pd.DataFrame:
+    cols = ["open", "high", "low", "close", "volume"]
+    if not rows:
+        return pd.DataFrame(columns=cols, index=pd.DatetimeIndex([], tz="UTC", name="time"), dtype=float)
+    df = pd.DataFrame(rows, columns=["time"] + cols)
+    df["time"] = pd.to_datetime(df["time"], utc=True)
+    df = df.set_index("time").astype(float).sort_index()
+    return df[~df.index.duplicated(keep="last")]
+
+
+# --------------------------------------------------------------------------- #
+# Candle fetchers
+# --------------------------------------------------------------------------- #
+def fetch_binance(symbol: str, tf: str, limit: int, futures: bool = False) -> pd.DataFrame:
+    url = f"{BINANCE_FUT}/fapi/v1/klines" if futures else f"{BINANCE_SPOT}/api/v3/klines"
+    sym = re.sub(r"[^A-Z0-9]", "", symbol.upper())
+    cap = 1500 if futures else 1000
+    want = limit + 1            # +1 because the newest kline is usually still open
+    rows, end = [], None
+    while len(rows) < want:
+        p = {"symbol": sym, "interval": tf, "limit": min(cap, want - len(rows))}
+        if end is not None:
+            p["endTime"] = end
+        k = _get(url, p)
+        if not k:
+            break
+        rows = k + rows
+        end = k[0][0] - 1
+        if len(k) < p["limit"]:
+            break
+    return _to_frame([(pd.Timestamp(x[0], unit="ms", tz="UTC"), x[1], x[2], x[3], x[4], x[5]) for x in rows])
+
+
+def _crypto_pair(symbol: str) -> str:
+    s = symbol.upper().replace("-", "/").replace(" ", "")
+    if "/" not in s:
+        for q in ("USDT", "USDC", "USD", "BTC"):
+            if s.endswith(q) and len(s) > len(q):
+                return f"{s[:-len(q)]}/{q}"
+    return s
+
+
+def fetch_alpaca(kind: str, symbol: str, tf: str, limit: int) -> pd.DataFrame:
+    secs = TF_SECONDS[tf]
+    hdr = _alpaca_headers()
+    if kind == "stock":
+        url, sym = f"{ALPACA_DATA}/v2/stocks/bars", symbol.upper()
+        extra = {"feed": os.getenv("ALPACA_FEED", "iex"), "adjustment": "raw"}
+        factor = 2 if tf == "1d" else 8          # market hours + weekends
+    elif kind == "crypto":
+        url, sym, extra, factor = f"{ALPACA_DATA}/v1beta3/crypto/us/bars", _crypto_pair(symbol), {}, 2
+    elif kind == "option":
+        url, sym, extra, factor = f"{ALPACA_DATA}/v1beta1/options/bars", symbol.upper().replace(" ", ""), {}, 30
+    else:
+        raise ValueError(kind)
+    if kind != "crypto" and not hdr:
+        raise RuntimeError("ALPACA_KEY_ID / ALPACA_SECRET_KEY are not set (required for Alpaca stock & option data)")
+
+    span = max(secs * (limit + 2) * factor, 7 * 86400)
+    start = (datetime.now(timezone.utc) - timedelta(seconds=span)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows, token = [], None
+    while len(rows) < limit + 1:
+        p = {"symbols": sym, "timeframe": ALPACA_TF[tf], "start": start,
+             "limit": min(10000, limit + 1 - len(rows)), "sort": "desc", **extra}
+        if token:
+            p["page_token"] = token
+        data = _get(url, p, hdr)
+        bars = (data.get("bars") or {}).get(sym) or []
+        rows += [(b["t"], b["o"], b["h"], b["l"], b["c"], b.get("v", 0)) for b in bars]
+        token = data.get("next_page_token")
+        if not token or not bars:
+            break
+    return _to_frame(rows)
+
+
+def fetch_demo(symbol: str, tf: str, limit: int) -> pd.DataFrame:
+    """Deterministic random walk aligned to real candle times — for trying the page."""
+    secs = TF_SECONDS[tf]
+    now = int(datetime.now(timezone.utc).timestamp()) // secs * secs
+    n = limit + 1
+    t0 = now - (n - 1) * secs
+    # stable per-bar noise so the same bar keeps the same price between runs
+    idx = np.arange(t0 // secs, t0 // secs + n)
+    seed = sum(map(ord, symbol)) + secs
+    per_bar = [np.random.default_rng(int(i) * 7919 + seed) for i in idx]
+    noise = np.array([g.normal(0, 1) for g in per_bar])
+    close = 100 * np.exp(0.06 * np.sin(idx / 37) + 0.025 * np.sin(idx / 11.3) + 0.004 * noise)
+    open_ = np.concatenate([[close[0]], close[:-1]])
+    spread = np.array([abs(g.normal(0, 0.002)) for g in per_bar]) * close
+    high = np.maximum(open_, close) + spread
+    low = np.minimum(open_, close) - spread
+    vol = np.array([g.integers(100, 1000) for g in per_bar])
+    times = [pd.Timestamp(int(t0 + i * secs), unit="s", tz="UTC") for i in range(n)]
+    return _to_frame(list(zip(times, open_, high, low, close, vol)))
+
+
+def fetch_candles(source: str, symbol: str, tf: str, limit: int = 300) -> pd.DataFrame:
+    """Return the last `limit` CLOSED candles (UTC index, columns open/high/low/close/volume)."""
+    if tf not in TF_SECONDS:
+        raise ValueError(f"Unsupported timeframe {tf!r}. Use one of {list(TF_SECONDS)}")
+    limit = int(limit)
+    if source == "binance_spot":
+        df = fetch_binance(symbol, tf, limit)
+    elif source == "binance_futures":
+        df = fetch_binance(symbol, tf, limit, futures=True)
+    elif source == "alpaca_stock":
+        df = fetch_alpaca("stock", symbol, tf, limit)
+    elif source == "alpaca_crypto":
+        df = fetch_alpaca("crypto", symbol, tf, limit)
+    elif source == "alpaca_option":
+        df = fetch_alpaca("option", symbol, tf, limit)
+    elif source == "demo":
+        df = fetch_demo(symbol, tf, limit)
+    else:
+        raise ValueError(f"Unknown source {source!r}")
+    if not df.empty:  # drop the candle that is still forming
+        now = pd.Timestamp.now(tz="UTC")
+        df = df[df.index + pd.Timedelta(seconds=TF_SECONDS[tf]) <= now]
+    return df.tail(limit)
+
+
+# --------------------------------------------------------------------------- #
+# Hot crypto list (top by 24h quote volume)
+# --------------------------------------------------------------------------- #
+STABLES = {"USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "USDE", "USD1", "XUSD", "EUR", "AEUR",
+           "EURI", "PYUSD", "USDS", "BFUSD", "RLUSD", "GBP", "TRY", "BRL"}
+FALLBACK_HOT = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "SUI", "LINK", "AVAX"]
+
+
+def _binance_ranked(futures: bool) -> list[dict]:
+    url = f"{BINANCE_FUT}/fapi/v1/ticker/24hr" if futures else f"{BINANCE_SPOT}/api/v3/ticker/24hr"
+    out = []
+    for t in _get(url):
+        sym = t.get("symbol", "")
+        if not sym.endswith("USDT") or "_" in sym:
+            continue
+        base = sym[:-4]
+        if base in STABLES or re.search(r"(UP|DOWN|BULL|BEAR)$", base) or not int(t.get("count") or 0):
+            continue
+        out.append({"symbol": sym, "base": base, "last": float(t["lastPrice"]),
+                    "change_pct": float(t["priceChangePercent"]), "quote_volume": float(t["quoteVolume"])})
+    out.sort(key=lambda x: x["quote_volume"], reverse=True)
+    return out
+
+
+def hot_symbols(source: str, n: int = 10) -> dict:
+    """Top-n cryptos by 24h USDT volume (Binance), shaped for the chosen source."""
+    futures = source == "binance_futures"
+    try:
+        ranked, live = _binance_ranked(futures), True
+    except Exception:  # Binance blocked (e.g. HTTP 451) -> try the other Binance market, then a static list
+        try:
+            ranked, live = _binance_ranked(not futures), True
+        except Exception:
+            ranked, live = [{"symbol": b + "USDT", "base": b, "last": None, "change_pct": None,
+                             "quote_volume": None} for b in FALLBACK_HOT], False
+    if source in ("binance_spot", "binance_futures"):
+        res = ranked[:n]
+    elif source == "alpaca_crypto":
+        # keep only pairs Alpaca actually lists, using Alpaca's own prices
+        cands = [re.sub(r"^1000+(?=[A-Z])", "", r["base"]) for r in ranked[: n * 4]]
+        pairs = [f"{b}/USD" for b in dict.fromkeys(cands)]
+        try:
+            snaps = _get(f"{ALPACA_DATA}/v1beta3/crypto/us/snapshots", {"symbols": ",".join(pairs)},
+                         _alpaca_headers()).get("snapshots") or {}
+        except Exception:
+            snaps = {}
+        res = []
+        for p in pairs:
+            s = snaps.get(p)
+            if not s:
+                continue
+            last = (s.get("latestTrade") or {}).get("p") or (s.get("dailyBar") or {}).get("c")
+            prev = (s.get("prevDailyBar") or {}).get("c")
+            res.append({"symbol": p, "base": p.split("/")[0], "last": last,
+                        "change_pct": (last / prev - 1) * 100 if last and prev else None,
+                        "quote_volume": None})
+            if len(res) >= n:
+                break
+        if not res:
+            res = [{"symbol": f"{b}/USD", "base": b, "last": None, "change_pct": None, "quote_volume": None}
+                   for b in FALLBACK_HOT if b not in ("BNB", "ADA", "SUI")][:n]
+            live = False
+    else:
+        res = []
+    out = {"source": source, "live": live, "symbols": res}
+    if not live:
+        out["note"] = "Live ranking unavailable from this server — showing a default list."
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Options helpers (Alpaca)
+# --------------------------------------------------------------------------- #
+OCC = re.compile(r"^([A-Z]{1,6})(\d{6})([CP])(\d{8})$")
+
+
+def et_today() -> date:
+    return datetime.now(NY).date()
+
+
+def option_chain(underlying, type=None, expiration=None, expiration_gte=None,
+                 expiration_lte=None, strike_gte=None, strike_lte=None) -> list[dict]:
+    hdr = _alpaca_headers()
+    if not hdr:
+        raise RuntimeError("ALPACA_KEY_ID / ALPACA_SECRET_KEY are not set (required for option chains)")
+    p = {"feed": os.getenv("ALPACA_OPTIONS_FEED", "indicative"), "limit": 1000}
+    if type:
+        p["type"] = type
+    for k, v in (("expiration_date", expiration), ("expiration_date_gte", expiration_gte),
+                 ("expiration_date_lte", expiration_lte), ("strike_price_gte", strike_gte),
+                 ("strike_price_lte", strike_lte)):
+        if v is not None:
+            p[k] = str(v)
+    out, token = [], None
+    for _ in range(30):
+        if token:
+            p["page_token"] = token
+        data = _get(f"{ALPACA_DATA}/v1beta1/options/snapshots/{underlying.upper()}", p, hdr)
+        for sym, snap in (data.get("snapshots") or {}).items():
+            m = OCC.match(sym)
+            if not m:
+                continue
+            q, t, g = snap.get("latestQuote") or {}, snap.get("latestTrade") or {}, snap.get("greeks") or {}
+            out.append({
+                "symbol": sym, "underlying": m.group(1),
+                "expiry": datetime.strptime(m.group(2), "%y%m%d").date().isoformat(),
+                "type": "call" if m.group(3) == "C" else "put",
+                "strike": int(m.group(4)) / 1000,
+                "bid": q.get("bp"), "ask": q.get("ap"), "last": t.get("p"),
+                "delta": g.get("delta"), "iv": snap.get("impliedVolatility"),
+            })
+        token = data.get("next_page_token")
+        if not token:
+            break
+    out.sort(key=lambda c: (c["expiry"], c["type"], c["strike"]))
+    return out
+
+
+def pick_option(underlying, side="call", dte=0, offset=0, price=None) -> dict | None:
+    """Nearest expiry >= today+dte, strike nearest `price`; offset>0 = further OTM."""
+    side = "call" if str(side).lower().startswith("c") else "put"
+    target = et_today() + timedelta(days=int(dte))
+    chain = option_chain(underlying, type=side, expiration_gte=target.isoformat(),
+                         expiration_lte=(target + timedelta(days=21)).isoformat())
+    if not chain:
+        return None
+    exp = min(c["expiry"] for c in chain)
+    strikes = sorted((c for c in chain if c["expiry"] == exp), key=lambda c: c["strike"])
+    if price is None:
+        return strikes[len(strikes) // 2]
+    i = min(range(len(strikes)), key=lambda j: abs(strikes[j]["strike"] - float(price)))
+    i = i + int(offset) if side == "call" else i - int(offset)
+    return strikes[max(0, min(len(strikes) - 1, i))]
+
+
+def _mid(q: dict):
+    b, a = q.get("bid"), q.get("ask")
+    if a and a > 0 and b is not None and b >= 0 and a >= b:
+        return (a + b) / 2
+    return q.get("last")
+
+
+def option_snapshots(symbols) -> dict:
+    """Latest bid/ask/last/mid for specific option contracts."""
+    hdr = _alpaca_headers()
+    if not hdr:
+        raise RuntimeError("ALPACA_KEY_ID / ALPACA_SECRET_KEY are not set (required for option quotes)")
+    out, symbols = {}, list(dict.fromkeys(symbols))
+    for i in range(0, len(symbols), 100):
+        data = _get(f"{ALPACA_DATA}/v1beta1/options/snapshots",
+                    {"symbols": ",".join(symbols[i:i + 100]), "feed": os.getenv("ALPACA_OPTIONS_FEED", "indicative")}, hdr)
+        for sym, snap in (data.get("snapshots") or {}).items():
+            q, t = snap.get("latestQuote") or {}, snap.get("latestTrade") or {}
+            rec = {"bid": q.get("bp"), "ask": q.get("ap"), "last": t.get("p")}
+            rec["mid"] = _mid(rec)
+            out[sym] = rec
+    return out
+
+
+def build_option_legs(underlying: str, spec: list[dict], dte=0, price=None):
+    """
+    Turn leg specs into real contracts on ONE expiry (nearest >= today + dte).
+    spec item: {"type": "call"|"put", "side": "buy"|"sell", "offset": int, "ratio": 1}
+      offset = strike steps from the at-the-money strike (+ higher strike, - lower strike)
+    """
+    target = et_today() + timedelta(days=int(dte))
+    chain = []
+    for days, band in ((7, 0.12), (35, 0.25)):     # narrow query first, widen if empty
+        kw = {"expiration_gte": target.isoformat(), "expiration_lte": (target + timedelta(days=days)).isoformat()}
+        if price:
+            kw.update(strike_gte=round(price * (1 - band), 2), strike_lte=round(price * (1 + band), 2))
+        chain = option_chain(underlying, **kw)
+        if chain:
+            break
+    if not chain:
+        raise RuntimeError(f"No option chain found for {underlying} from {target}")
+    exp = min(c["expiry"] for c in chain)
+    by_type = {t: sorted((c for c in chain if c["expiry"] == exp and c["type"] == t), key=lambda c: c["strike"])
+               for t in ("call", "put")}
+    legs = []
+    for leg in spec:
+        t = "call" if str(leg.get("type", "call")).lower().startswith("c") else "put"
+        lst = by_type[t]
+        if not lst:
+            raise RuntimeError(f"No {t}s listed for {underlying} {exp}")
+        atm = min(range(len(lst)), key=lambda j: abs(lst[j]["strike"] - float(price)))
+        i = atm + int(leg.get("offset", 0))
+        if not 0 <= i < len(lst):
+            raise RuntimeError(f"Strike offset {leg.get('offset')} is outside the {t} chain for {exp}")
+        c, side = lst[i], str(leg.get("side", "buy")).lower()
+        legs.append({"symbol": c["symbol"], "side": side, "ratio_qty": int(leg.get("ratio", 1)),
+                     "position_intent": f"{side}_to_open", "type": t, "strike": c["strike"], "expiry": exp,
+                     "bid": c["bid"], "ask": c["ask"],
+                     "mid": None if _mid(c) is None else round(_mid(c), 4)})
+    if len({l["symbol"] for l in legs}) != len(legs):
+        raise RuntimeError("Two legs landed on the same contract — increase the strike width/offset")
+    return legs, exp
+
+
+def net_premium(legs, mids=None):
+    """+ = debit paid, - = credit received (per 1 spread, per share)."""
+    total = 0.0
+    for i, l in enumerate(legs):
+        m = mids[i] if mids is not None else l.get("mid")
+        if m is None:
+            return None
+        total += (1 if l["side"] == "buy" else -1) * float(m) * int(l.get("ratio_qty", 1))
+    return total
+
+
+# --------------------------------------------------------------------------- #
+# Indicators (available directly inside strategies)
+# --------------------------------------------------------------------------- #
+def sma(s, n): return pd.Series(s).rolling(int(n)).mean()
+def ema(s, n): return pd.Series(s).ewm(span=int(n), adjust=False).mean()
+def rma(s, n): return pd.Series(s).ewm(alpha=1 / int(n), adjust=False).mean()
+def highest(s, n): return pd.Series(s).rolling(int(n)).max()
+def lowest(s, n): return pd.Series(s).rolling(int(n)).min()
+
+
+def rsi(s, n=14):
+    d = pd.Series(s).diff()
+    up, dn = rma(d.clip(lower=0), n), rma(-d.clip(upper=0), n)
+    return 100 - 100 / (1 + up / dn.replace(0, np.nan))
+
+
+def atr(df, n=14):
+    pc = df["close"].shift()
+    tr = pd.concat([df["high"] - df["low"], (df["high"] - pc).abs(), (df["low"] - pc).abs()], axis=1).max(axis=1)
+    return rma(tr, n)
+
+
+def macd(s, fast=12, slow=26, signal=9):
+    m = ema(s, fast) - ema(s, slow)
+    sig = ema(m, signal)
+    return pd.DataFrame({"macd": m, "signal": sig, "hist": m - sig})
+
+
+def bbands(s, n=20, k=2.0):
+    mid = sma(s, n)
+    sd = pd.Series(s).rolling(int(n)).std(ddof=0)
+    return pd.DataFrame({"mid": mid, "upper": mid + k * sd, "lower": mid - k * sd})
+
+
+def supertrend(df, n=10, mult=3.0):
+    """TradingView-style Supertrend. Returns DataFrame[supertrend, direction] (1 = bull, -1 = bear)."""
+    hl2 = (df["high"] + df["low"]) / 2
+    a = atr(df, n).to_numpy()
+    c = df["close"].to_numpy()
+    up_b, dn_b = (hl2 - mult * a).to_numpy(), (hl2 + mult * a).to_numpy()
+    n_ = len(df)
+    fu, fd, st, dr = np.full(n_, np.nan), np.full(n_, np.nan), np.full(n_, np.nan), np.ones(n_)
+    for i in range(n_):
+        if np.isnan(a[i]):
+            continue
+        if i == 0 or np.isnan(fu[i - 1]):
+            fu[i], fd[i], dr[i] = up_b[i], dn_b[i], 1
+        else:
+            fu[i] = max(up_b[i], fu[i - 1]) if c[i - 1] > fu[i - 1] else up_b[i]
+            fd[i] = min(dn_b[i], fd[i - 1]) if c[i - 1] < fd[i - 1] else dn_b[i]
+            if dr[i - 1] == -1 and c[i] > fd[i - 1]:
+                dr[i] = 1
+            elif dr[i - 1] == 1 and c[i] < fu[i - 1]:
+                dr[i] = -1
+            else:
+                dr[i] = dr[i - 1]
+        st[i] = fu[i] if dr[i] == 1 else fd[i]
+    return pd.DataFrame({"supertrend": st, "direction": dr}, index=df.index)
+
+
+def _last2(x):
+    if isinstance(x, (pd.Series, np.ndarray, list, tuple)):
+        arr = np.asarray(x, dtype=float)
+        return (arr[-2], arr[-1]) if len(arr) > 1 else (np.nan, np.nan)
+    return float(x), float(x)
+
+
+def crossover(a, b) -> bool:
+    """True if `a` crossed above `b` on the last bar."""
+    a0, a1 = _last2(a); b0, b1 = _last2(b)
+    return bool(a1 > b1 and a0 <= b0)
+
+
+def crossunder(a, b) -> bool:
+    """True if `a` crossed below `b` on the last bar."""
+    a0, a1 = _last2(a); b0, b1 = _last2(b)
+    return bool(a1 < b1 and a0 >= b0)
+
+
+def to_et(df):
+    """Same candles with the index in New York time (for session / opening-range logic)."""
+    return df.tz_convert(NY)
+
+
+INDICATORS = dict(sma=sma, ema=ema, rma=rma, rsi=rsi, atr=atr, macd=macd, bbands=bbands,
+                  supertrend=supertrend, highest=highest, lowest=lowest,
+                  crossover=crossover, crossunder=crossunder, to_et=to_et)
+
+
+# --------------------------------------------------------------------------- #
+# Strategy context
+# --------------------------------------------------------------------------- #
+class Ctx:
+    """The `ctx` object passed to on_bar(df, ctx)."""
+
+    def __init__(self, job, df, state, position, replay=False, cache=None):
+        self.symbol = job["symbol"]
+        self.source = job["source"]
+        self.timeframe = job["timeframe"]
+        self.params = job.get("params") or {}
+        self.state = state                # dict, saved between runs (JSON-serialisable values only)
+        self.position = position          # net qty implied by this strategy's past signals
+        self.replay = replay
+        self.paused = bool(job.get("paused"))   # paused: entries are blocked, exits still go out
+        self.time = df.index[-1].to_pydatetime() if len(df) else None
+        self.close = float(df["close"].iloc[-1]) if len(df) else None
+        self._cache = cache if cache is not None else {}
+
+    def candles(self, symbol=None, timeframe=None, limit=300, source=None) -> pd.DataFrame:
+        """Extra closed candles, e.g. a higher timeframe or another symbol."""
+        key = (source or self.source, symbol or self.symbol, timeframe or self.timeframe, int(limit))
+        if key not in self._cache:
+            self._cache[key] = fetch_candles(*key)
+        df = self._cache[key]
+        if self.replay and self.time is not None:
+            df = df[df.index + pd.Timedelta(seconds=TF_SECONDS[key[2]]) <= pd.Timestamp(self.time) + pd.Timedelta(seconds=TF_SECONDS[self.timeframe])]
+        return df
+
+    def option_chain(self, underlying=None, **kw):
+        return option_chain(underlying or self.symbol, **kw)
+
+    def pick_option(self, underlying=None, side="call", dte=0, offset=0, price=None):
+        u = underlying or self.symbol
+        price = self.close if price is None else price
+        if self.replay:  # never hit the live chain while replaying history
+            side = "call" if str(side).lower().startswith("c") else "put"
+            k = round(price)
+            return {"symbol": f"{u}-{side.upper()}-{k}", "underlying": u, "type": side, "strike": k,
+                    "expiry": None, "bid": None, "ask": None, "last": None, "replay_placeholder": True}
+        return pick_option(u, side=side, dte=dte, offset=offset, price=price)
+
+    # ---- time helpers -------------------------------------------------- #
+    @property
+    def now_et(self) -> datetime:
+        """Close time of the current bar, in New York time."""
+        return (pd.Timestamp(self.time) + pd.Timedelta(seconds=TF_SECONDS[self.timeframe])).tz_convert(NY).to_pydatetime()
+
+    def in_session(self, start="09:30", end="16:00") -> bool:
+        """True if the current bar closes between start and end (HH:MM, New York time)."""
+        t = self.now_et.strftime("%H:%M")
+        return self.now_et.weekday() < 5 and start <= t <= end
+
+    # ---- multi-leg options ---------------------------------------------- #
+    def open_spread(self, name, legs, dte=0, qty=None, direction=None, **extra):
+        """
+        Open a multi-leg option position (spread / condor / butterfly) on ctx.symbol.
+        legs: [{"type": "call"|"put", "side": "buy"|"sell", "offset": strikes_from_ATM, "ratio": 1}, ...]
+        Returns the signal (action "open", order_class "mleg", legs in Alpaca format) and remembers
+        the position in ctx.state["spread"]. Returns None if a spread is already open.
+        """
+        if self.state.get("spread"):
+            return None
+        if self.paused:
+            self.log(f"paused — {name} entry skipped")
+            return None
+        qty = qty or self.params.get("qty", 1)
+        if self.replay:   # never touch the live chain while replaying history
+            exp = (self.now_et.date() + timedelta(days=int(dte))).isoformat()
+            out = [{"symbol": f'{self.symbol}-{l["type"][0].upper()}{round(self.close) + int(l.get("offset", 0))}',
+                    "side": l["side"], "ratio_qty": int(l.get("ratio", 1)), "position_intent": f'{l["side"]}_to_open',
+                    "type": l["type"], "strike": round(self.close) + int(l.get("offset", 0)), "expiry": exp,
+                    "bid": None, "ask": None, "mid": None, "replay_placeholder": True} for l in legs]
+        else:
+            out, exp = build_option_legs(self.symbol, legs, dte=dte, price=self.close)
+        net = net_premium(out)
+        self.state["spread"] = {
+            "name": name, "direction": direction, "qty": qty, "expiry": exp, "entry_net": net,
+            "opened": self.now_et.isoformat(),
+            "legs": [{k: l[k] for k in ("symbol", "side", "ratio_qty", "type", "strike")} for l in out],
+        }
+        self.state["last_entry_date"] = self.now_et.date().isoformat()
+        sig = {"action": "open", "symbol": self.symbol, "qty": qty, "asset": "option", "order_class": "mleg",
+               "strategy_type": name, "direction": direction, "underlying": self.symbol,
+               "underlying_price": self.close, "expiry": exp, "legs": out,
+               "price_type": None if net is None else ("debit" if net > 0 else "credit"),
+               "limit_price": None if net is None else round(abs(net), 2), "price": None if net is None else round(abs(net), 2)}
+        sig.update(extra)
+        return sig
+
+    def spread_value(self):
+        """Current net value of the open spread (+ debit / - credit), from live quotes."""
+        sp = self.state.get("spread")
+        if not sp or self.replay:
+            return None
+        q = option_snapshots([l["symbol"] for l in sp["legs"]])
+        return net_premium(sp["legs"], [q.get(l["symbol"], {}).get("mid") for l in sp["legs"]])
+
+    def spread_exit(self, take_profit_pct=None, stop_loss_pct=None, exit_time=None, exit_days_before=0):
+        """
+        Close signal for the open spread if an exit rule hits, else None.
+          take_profit_pct / stop_loss_pct: % of the entry debit (or credit received)
+          exit_time: "HH:MM" New York time on the last day (expiry minus exit_days_before)
+        """
+        sp = self.state.get("spread")
+        if not sp:
+            return None
+        reason, cur, pnl = None, None, None
+        et = self.now_et
+        if exit_time and sp.get("expiry"):
+            last_day = date.fromisoformat(sp["expiry"]) - timedelta(days=int(exit_days_before or 0))
+            if et.date() > last_day or (et.date() == last_day and et.strftime("%H:%M") >= exit_time):
+                reason = "time exit"
+        if (take_profit_pct or stop_loss_pct) and sp.get("entry_net") is not None and not self.replay:
+            try:
+                cur = self.spread_value()
+            except Exception as e:
+                self.log(f"quote error: {e}")
+            if cur is not None:
+                basis = abs(sp["entry_net"]) or 1e-9
+                pnl = cur - sp["entry_net"]            # per share, works for debit and credit
+                sp["last_value"], sp["pnl_pct"] = round(cur, 4), round(pnl / basis * 100, 1)
+                self.log(f'{sp["name"]}: entry {sp["entry_net"]:+.2f}  now {cur:+.2f}  P&L {pnl / basis:+.0%}')
+                if not reason and take_profit_pct and pnl >= basis * take_profit_pct / 100:
+                    reason = f"take profit {pnl / basis:+.0%}"
+                elif not reason and stop_loss_pct and pnl <= -basis * stop_loss_pct / 100:
+                    reason = f"stop loss {pnl / basis:+.0%}"
+        return self.close_spread(reason, cur, pnl) if reason else None
+
+    def close_spread(self, reason="exit", value=None, pnl=None):
+        """Close signal for the open spread (every leg reversed)."""
+        sp = self.state.pop("spread", None)
+        if not sp:
+            return None
+        legs = [{**l, "side": "sell" if l["side"] == "buy" else "buy",
+                 "position_intent": ("sell" if l["side"] == "buy" else "buy") + "_to_close", "expiry": sp["expiry"]}
+                for l in sp["legs"]]
+        return {"action": "close", "symbol": self.symbol, "qty": sp["qty"], "asset": "option", "order_class": "mleg",
+                "strategy_type": sp["name"], "direction": sp.get("direction"), "underlying": self.symbol,
+                "underlying_price": self.close, "expiry": sp["expiry"], "legs": legs, "reason": reason,
+                "limit_price": None if value is None else round(abs(value), 2),
+                "price": None if value is None else round(abs(value), 2),
+                "entry_price": None if sp.get("entry_net") is None else round(abs(sp["entry_net"]), 2),
+                "pnl_per_share": None if pnl is None else round(pnl, 4)}
+
+    def log(self, *a):
+        print(*a)
+
+
+# --------------------------------------------------------------------------- #
+# Runner
+# --------------------------------------------------------------------------- #
+OPEN_LONG = {"buy", "long", "buy_to_open", "enter_long", "open"}
+OPEN_SHORT = {"sell", "short", "sell_short", "enter_short", "sell_to_close"}
+FLAT = {"close", "exit", "flat", "close_all", "close_long", "close_short", "exit_long", "exit_short"}
+
+
+def compile_strategy(code: str) -> dict:
+    """Run the strategy source and return its namespace (on_bar is required, on_stop is optional)."""
+    ns = {"pd": pd, "np": np, "math": math, "datetime": datetime, "timedelta": timedelta, **INDICATORS}
+    exec(compile(code, "<strategy>", "exec"), ns)
+    if not callable(ns.get("on_bar")):
+        raise ValueError("Your strategy must define a function: def on_bar(df, ctx): ...")
+    return ns
+
+
+def _num(v):
+    try:
+        f = float(v)
+        return None if math.isnan(f) else f
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize(raw, ctx: Ctx) -> list[dict]:
+    if raw is None or raw is False:
+        return []
+    if isinstance(raw, (str, dict)):
+        raw = [raw]
+    out = []
+    for s in raw:
+        if not s:
+            continue
+        s = {"action": s} if isinstance(s, str) else dict(s)
+        a = str(s.get("action", "")).strip().lower()
+        if not a:
+            continue
+        s["action"] = a
+        s.setdefault("symbol", ctx.symbol)
+        s.setdefault("qty", ctx.params.get("qty", 1))
+        # options / multi-leg: price is the option premium, never the underlying's close
+        if s.get("price") is None and not s.get("legs") and s.get("asset") != "option":
+            s["price"] = ctx.close
+        out.append(s)
+    return out
+
+
+def apply_position(pos: float, sig: dict) -> float:
+    a, q = sig["action"], _num(sig.get("qty")) or 0
+    if a in FLAT:
+        return 0.0
+    if a in OPEN_LONG:
+        return pos + q
+    if a in OPEN_SHORT:
+        return pos - q
+    return pos
+
+
+def _clean(o):
+    """Make anything JSON-safe (numpy, pandas, NaN, dates)."""
+    if isinstance(o, dict):
+        return {str(k): _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple, set)):
+        return [_clean(v) for v in o]
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating, float)):
+        f = float(o)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    if isinstance(o, np.bool_):
+        return bool(o)
+    if isinstance(o, (pd.Timestamp, datetime, date)):
+        return o.isoformat()
+    if isinstance(o, (str, int, bool)) or o is None:
+        return o
+    return str(o)
+
+
+def _bars(df):
+    return [[int(t.timestamp()), r.open, r.high, r.low, r.close] for t, r in zip(df.index, df.itertuples())]
+
+
+def _marker(sig, t):
+    return {"time": int(pd.Timestamp(t).timestamp()), "action": sig["action"],
+            "price": _num(sig.get("price")), "text": f'{sig["action"]} {sig.get("qty", "")}'.strip()}
+
+
+def default_close_all(ctx: Ctx) -> list[dict]:
+    """Close-all orders used when a strategy is stopped (unless it defines on_stop(ctx))."""
+    out = []
+    sp = ctx.state.get("spread")
+    if sp:
+        cur = pnl = None
+        try:
+            cur = ctx.spread_value()
+            if cur is not None and sp.get("entry_net") is not None:
+                pnl = cur - sp["entry_net"]
+        except Exception as e:
+            print(f"quote error (closing without a limit price): {e}")
+        out.append(ctx.close_spread("strategy stopped", cur, pnl))
+    c = ctx.state.get("contract")
+    if isinstance(c, dict) and c.get("symbol"):
+        out.append({"action": "close", "symbol": c["symbol"], "qty": c.get("qty", 1), "asset": "option",
+                    "underlying": ctx.symbol, "reason": "strategy stopped"})
+    if not out and abs(ctx.position) > 1e-12:
+        out.append({"action": "close", "qty": abs(ctx.position), "side": "long" if ctx.position > 0 else "short",
+                    "reason": "strategy stopped"})
+    return out
+
+
+def execute_stop(job: dict) -> dict:
+    buf, data_error = io.StringIO(), None
+    try:
+        df = fetch_candles(job["source"], job["symbol"], job["timeframe"], 50)
+    except Exception as e:      # closing must work even if market data is down
+        df, data_error = _to_frame([]), f"{type(e).__name__}: {e}"
+    state, pos = dict(job.get("state") or {}), float(job.get("position") or 0)
+    ctx = Ctx(job, df, state, pos)
+    try:
+        ns = compile_strategy(job["code"])
+    except Exception as e:
+        ns = {}
+        print(f"strategy code error, using default close-all: {e}", file=buf)
+    try:
+        with contextlib.redirect_stdout(buf):
+            raw = ns["on_stop"](ctx) if callable(ns.get("on_stop")) else default_close_all(ctx)
+    except Exception as e:
+        buf.write(f"on_stop failed ({type(e).__name__}: {e}) — using default close-all\n")
+        ctx = Ctx(job, df, dict(job.get("state") or {}), pos)
+        with contextlib.redirect_stdout(buf):
+            raw = default_close_all(ctx)
+    signals = normalize(raw, ctx)
+    for s in signals:
+        s.setdefault("reason", "strategy stopped")
+        pos = apply_position(pos, s)
+        s["position_after"] = pos
+    return {"ok": True, "mode": "stop", "signals": signals, "state": {}, "position": 0.0,
+            "bar_time": df.index[-1].isoformat() if len(df) else None,
+            "close": float(df["close"].iloc[-1]) if len(df) else None,
+            "data_error": data_error, "logs": buf.getvalue()[-6000:]}
+
+
+def execute(job: dict) -> dict:
+    mode = job.get("mode", "live")
+    if mode == "stop":
+        return execute_stop(job)
+    lookback = int(job.get("lookback") or 300)
+    df = fetch_candles(job["source"], job["symbol"], job["timeframe"], lookback)
+    if df.empty:
+        return {"ok": False, "error": f'No closed candles returned for {job["symbol"]} ({job["source"]}, {job["timeframe"]})'}
+    fn = compile_strategy(job["code"])["on_bar"]
+    buf = io.StringIO()
+    bar_time = df.index[-1].isoformat()
+    close = float(df["close"].iloc[-1])
+
+    if mode == "replay":
+        warm = int((job.get("params") or {}).get("warmup", 50))
+        warm = max(1, min(warm, len(df) - 1))
+        state, pos, cache, signals = {}, 0.0, {}, []
+        cash, own_pos = 0.0, 0.0
+        try:
+            with contextlib.redirect_stdout(buf):
+                for i in range(warm, len(df)):
+                    sub = df.iloc[: i + 1].copy()
+                    ctx = Ctx(job, sub, state, pos, replay=True, cache=cache)
+                    for s in normalize(fn(sub, ctx), ctx):
+                        prev = pos
+                        pos = apply_position(pos, s)
+                        s["position_after"] = pos
+                        s["bar_time"] = sub.index[-1].isoformat()
+                        # rough P&L only for signals that trade the charted symbol itself
+                        if s.get("symbol") == job["symbol"] and not s.get("legs") and s.get("asset") != "option":
+                            px = _num(s.get("price")) or ctx.close
+                            cash -= (pos - prev) * px
+                            own_pos += pos - prev
+                        signals.append(s)
+                    state = ctx.state
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-4000:],
+                    "logs": buf.getvalue()[-6000:], "bars": _bars(df)}
+        return {"ok": True, "mode": "replay", "bar_time": bar_time, "close": close,
+                "signals": signals[-500:], "bars": _bars(df),
+                "markers": [_marker(s, s["bar_time"]) for s in signals[-500:]],
+                "stats": {"bars": len(df) - warm, "signals": len(signals),
+                          "rough_pnl": cash + own_pos * close, "open_position": pos},
+                "logs": buf.getvalue()[-6000:]}
+
+    # live / test: evaluate only the newest closed bar
+    if mode == "live" and not job.get("force") and job.get("last_bar_time") == bar_time:
+        return {"ok": True, "skipped": True, "bar_time": bar_time, "close": close}
+    state = dict(job.get("state") or {})
+    pos = float(job.get("position") or 0)
+    ctx = Ctx(job, df, state, pos)
+    try:
+        with contextlib.redirect_stdout(buf):
+            signals = normalize(fn(df.copy(), ctx), ctx)
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-4000:],
+                "logs": buf.getvalue()[-6000:], "bar_time": bar_time,
+                "bars": _bars(df.tail(500)) if mode == "test" else None}
+    kept, blocked = [], []
+    for s in signals:
+        before, after = pos, apply_position(pos, s)
+        if ctx.paused:
+            if s["action"] == "open" or (abs(after) > abs(before) + 1e-12 and (before == 0 or after * before > 0)):
+                s["skip_reason"] = "paused — new entries are blocked"
+                blocked.append(s)
+                continue
+            if before and after and after * before < 0:   # a reversal while paused only closes
+                s = {**s, "action": "close", "qty": abs(before), "note": "paused — reversal reduced to a close"}
+                after = 0.0
+        pos = after
+        s["position_after"] = pos
+        kept.append(s)
+    signals = kept
+    res = {"ok": True, "mode": mode, "bar_time": bar_time, "close": close, "signals": signals,
+           "blocked": blocked, "state": ctx.state, "position": pos, "logs": buf.getvalue()[-6000:]}
+    if mode == "test":
+        res["bars"] = _bars(df.tail(500))
+        res["markers"] = [_marker(s, df.index[-1]) for s in signals]
+    return res
+
+
+if __name__ == "__main__":
+    try:
+        res = execute(json.loads(sys.stdin.read()))
+    except Exception as e:
+        res = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-4000:]}
+    sys.stdout.write("\n__RESULT__" + json.dumps(_clean(res)) + "\n")

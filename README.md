@@ -1,0 +1,203 @@
+# Python Signal Hub
+
+A self-hosted page that turns a **Python strategy** into **trading signals** and POSTs them to
+**another site's webhook** (your execution bot, a TradingView-style receiver, Discord, anything that accepts HTTP).
+
+- Data: **Binance** spot / USDT-M futures, **Alpaca** stock / crypto / option contracts, plus a demo feed
+- Runs automatically a few seconds after **every candle close** (1m … 1d), only on closed candles
+- **Test** on the latest bar, **Replay** the lookback window bar-by-bar on a candlestick chart — nothing is sent
+- Options helpers: `ctx.option_chain(...)` and `ctx.pick_option(side="call", dte=0, offset=0)` (Alpaca)
+- Webhook: multiple URLs, custom headers, optional payload template with `{{placeholders}}`, retry, full history
+- Each bar is processed **once** — restarts or "Run now" never send the same bar twice
+- Strategies run in a separate process with a time limit, so a broken strategy can't crash the server
+- Only dependencies: `pandas`, `numpy`, `requests` (the web server is Python's standard library)
+
+This app **generates signals only**. Order execution stays on the site that receives the webhook.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env        # set ADMIN_TOKEN, and Alpaca keys if you use Alpaca data
+python app.py               # -> http://127.0.0.1:8090
+```
+
+Open the page, click 🔑 and enter your `ADMIN_TOKEN`. Pick an example from the sidebar, press
+**Test latest bar** / **Replay history**, add your webhook URL, **Send test webhook**, then **Save** with **Live** on.
+
+Run a **single process** (the scheduler lives inside it). Python 3.9+.
+
+### Behind nginx on your site (e.g. `https://your-site.com/admin/py-signal/`)
+
+```nginx
+location /admin/py-signal/ {
+    proxy_pass http://127.0.0.1:8090/;
+    proxy_read_timeout 300s;          # replays can take a while
+}
+```
+
+The page uses relative URLs, so it works under any prefix (open it with the trailing `/`).
+
+### Keep it running (systemd)
+
+```ini
+# /etc/systemd/system/py-signal-hub.service
+[Unit]
+Description=Python Signal Hub
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/py-signal-hub
+ExecStart=/usr/bin/python3 /opt/py-signal-hub/app.py
+Restart=always
+User=www-data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`sudo systemctl enable --now py-signal-hub` · logs: `journalctl -u py-signal-hub -f`
+
+## Writing a strategy
+
+Define one function. It is called once per closed candle.
+
+```python
+def on_bar(df, ctx):
+    fast, slow = ema(df.close, 9), ema(df.close, 21)
+    if crossover(fast, slow) and ctx.position <= 0:
+        return {"action": "buy", "qty": ctx.params.get("qty", 1)}
+    if crossunder(fast, slow) and ctx.position > 0:
+        return {"action": "sell", "qty": ctx.position}
+```
+
+**`df`** — pandas DataFrame of *closed* candles, newest last. Columns `open high low close volume`, UTC index.
+
+**`ctx`**
+
+| | |
+|---|---|
+| `ctx.symbol`, `ctx.source`, `ctx.timeframe` | what this strategy runs on |
+| `ctx.params` | the Params JSON from the page (`qty`, thresholds, a `secret` for the payload…) |
+| `ctx.position` | net quantity implied by this strategy's own past signals (buy +qty, sell −qty, close → 0) |
+| `ctx.state` | dict you can write to; saved between runs (JSON values only) |
+| `ctx.close`, `ctx.time` | last closed bar's close and open time |
+| `ctx.candles(symbol, timeframe, limit, source)` | extra data — another timeframe or symbol |
+| `ctx.option_chain(underlying, type=, expiration=, expiration_gte=, strike_gte=…)` | Alpaca option snapshots: symbol, expiry, type, strike, bid, ask, last, delta, iv |
+| `ctx.pick_option(underlying=None, side="call", dte=0, offset=0)` | nearest expiry ≥ today+dte, strike nearest the price; `offset` > 0 = further OTM |
+| `print()` / `ctx.log()` | shows in the Logs tab |
+
+**Built-in helpers:** `ema sma rma rsi atr macd bbands supertrend highest lowest crossover crossunder`,
+plus `pd`, `np`, `math`. Any installed library can be imported.
+
+**Return** `None` (no signal), `"buy"`, a dict, or a list of dicts. `action` is required; `symbol`, `qty`
+(defaults to `params.qty` or 1) and `price` (defaults to the close) are filled in. **Any extra keys** you
+return (`"side"`, `"strike"`, `"tp"`, `"sl"`…) go into the webhook.
+
+Actions that move `ctx.position`: `buy/long` (+qty), `sell/short` (−qty), `close/exit/flat` (→ 0).
+Other action names are passed through unchanged.
+
+`params.warmup` (default 50) sets how many bars Replay skips before calling `on_bar`.
+
+### Replay notes
+Replay calls `on_bar` on each bar of the lookback window. "Rough P&L / unit" is a quick sanity check
+(price difference × qty for signals on the charted symbol, no fees/slippage) — not a backtest.
+During replay `pick_option` returns a placeholder contract instead of hitting the live chain.
+
+## Live · Pause · Stop
+
+Each strategy in the sidebar has its own controls, and every change asks for confirmation:
+
+| State | Light | What happens |
+|---|---|---|
+| **Live** ▶ | green | Runs on every candle close and sends entries and exits |
+| **Paused** ⏸ | blue | **No new entries** (they're recorded as *skipped*); exits — take profit, stop loss, time exit, closing signals — still go out, so open positions are never left unmanaged. A reversal while paused only closes. |
+| **Stopped** ■ | red | **Stop closes all positions first**: it sends close orders for whatever the strategy holds (option spread, option contract, or stock/crypto position), then stops and resets the strategy |
+| Error | yellow | The last run or webhook failed (hover the strategy to see why) |
+
+If a close order can't be delivered, the position is kept on record, the light shows **CLOSE FAILED**, and ■
+stays available to retry. Deleting a strategy also closes its positions first; its order records are kept.
+
+Want custom close logic? Define `on_stop(ctx)` in your strategy and return the close signals yourself;
+otherwise the default closes `ctx.state["spread"]`, `ctx.state["contract"]`, or the net `ctx.position`.
+
+## Order records
+
+Every signal is stored as an order: time (MYT), strategy, **entry / exit / reverse**, action, symbol, qty,
+price, legs, position before → after, **realized P&L**, delivery status (sent / failed / no webhook /
+skipped while paused), how it was triggered (auto, manual run, stop, delete), the exact payload and the
+webhook's response. Filter by strategy, status or type, and **Export CSV**.
+
+P&L uses average-cost accounting on the signal prices (options ×100, spreads from the close's
+`pnl_per_share`) — before fees and slippage, so your broker's fills are the final word.
+
+## Option strategy builder
+
+Pick a strategy in the sidebar under **Option strategy builder** and the script and Params are written for you:
+
+| Strategy | Bias | Legs (strike steps from ATM) | Premium |
+|---|---|---|---|
+| **Long spread** | directional | bull: buy call `k`, sell call `k+w` · bear: buy put `−k`, sell put `−(k+w)` | debit |
+| **Short spread** | directional | bull: sell put `−s`, buy put `−(s+w)` · bear: sell call `+s`, buy call `+(s+w)` | credit |
+| **Iron condor** | neutral | buy put `−(s+w)`, sell put `−s`, sell call `+s`, buy call `+(s+w)` | credit |
+| **Iron butterfly** | neutral | buy put `−w`, sell put ATM, sell call ATM, buy call `+w` | credit |
+
+**Entry triggers** — directional: EMA cross, Supertrend flip, RSI reversal, opening range breakout, time of day
+(fixed bias). Neutral: RSI in a range, Bollinger squeeze, time of day.
+**Exits** — take profit / stop loss as % of the entry debit or credit (from live option quotes), close by a set
+New York time on expiry day (or N days before), and for directional spreads, exit on the opposite signal.
+Entries only inside the trading window, optionally max one per day.
+
+Changing a number in the builder only updates Params; changing the strategy or trigger regenerates the code
+(it asks first if you edited it). Signals run on the underlying (`alpaca_stock`, e.g. QQQ). Contracts come from
+Alpaca's live chain at the nearest expiry ≥ today + DTE, so **Alpaca keys are required**. Replay uses placeholder
+contracts (no historical option prices), so it shows *when* trades would open/close, not option P&L.
+
+Helpers you can also use in your own scripts: `ctx.open_spread(name, legs, dte, qty, direction)`,
+`ctx.spread_exit(take_profit_pct, stop_loss_pct, exit_time, exit_days_before)`, `ctx.close_spread(reason)`,
+`ctx.spread_value()`, `ctx.now_et`, `ctx.in_session(start, end)`, `to_et(df)`.
+
+Multi-leg signals use `action: "open"` / `"close"` and carry Alpaca-style legs:
+
+```json
+{"action": "open", "symbol": "QQQ", "qty": 1, "asset": "option", "order_class": "mleg",
+ "strategy_type": "iron_condor", "direction": "neutral", "expiry": "2026-10-27",
+ "price_type": "credit", "limit_price": 0.8, "underlying_price": 600.12,
+ "legs": [{"symbol": "QQQ261027P00595000", "side": "buy",  "ratio_qty": 1, "position_intent": "buy_to_open",  "type": "put",  "strike": 595, "mid": 0.05},
+          {"symbol": "QQQ261027P00597000", "side": "sell", "ratio_qty": 1, "position_intent": "sell_to_open", "type": "put",  "strike": 597, "mid": 0.45},
+          {"symbol": "QQQ261027C00603000", "side": "sell", "ratio_qty": 1, "position_intent": "sell_to_open", "type": "call", "strike": 603, "mid": 0.45},
+          {"symbol": "QQQ261027C00605000", "side": "buy",  "ratio_qty": 1, "position_intent": "buy_to_open",  "type": "call", "strike": 605, "mid": 0.05}]}
+```
+
+The close signal reverses every leg (`sell_to_close` / `buy_to_close`) and adds `reason`, `entry_price` and
+`pnl_per_share`. In a custom template use `{{legs}}` (inserted as a JSON array), `{{limit_price}}`, `{{price_type}}`.
+
+## Webhook payload
+
+With an empty template the body is JSON with every field:
+
+```json
+{"strategy": "BTC futures — EMA cross L/S", "strategy_id": 3, "signal_id": "3-2026-10-27T03:45:00+00:00-0",
+ "exchange": "BINANCE", "asset": "crypto_futures", "source": "binance_futures", "timeframe": "15m",
+ "bar_time": "2026-10-27T03:45:00+00:00", "time": "2026-10-27T04:00:05+00:00",
+ "action": "buy", "symbol": "BTCUSDT", "qty": 0.01, "price": 68250.1, "side": "long", "position": 0.01}
+```
+
+Or write your own template (click **Insert JSON template**). Placeholders: `{{action}} {{symbol}} {{qty}}
+{{price}} {{strategy}} {{strategy_id}} {{signal_id}} {{exchange}} {{asset}} {{source}} {{timeframe}}
+{{bar_time}} {{time}} {{position}} {{comment}}`, `{{param.NAME}}` for any param, and any extra key your
+strategy returns. Missing values become `null` (or empty inside quotes). A body that is valid JSON is sent as
+`application/json`, otherwise `text/plain`. Use **Extra headers** for auth headers. `signal_id` is unique per
+signal — use it on the receiving side to ignore duplicates.
+
+Failed deliveries are retried once and shown in **Sent signals** and as the strategy's last error.
+
+## Security
+The page executes Python on your server. Always set `ADMIN_TOKEN`, serve it over HTTPS, and keep it on an
+admin path. API keys stay in `.env` on the server and are never sent to the browser.
+
+## Files
+- `app.py` — web server, API, scheduler, webhook delivery, SQLite storage (`signals.db`)
+- `engine.py` — data fetchers, indicators, option helpers, strategy runner (also runnable: `python engine.py < job.json`)
+- `static/index.html` — the page
+- `examples/` — the example strategies as `.py` files

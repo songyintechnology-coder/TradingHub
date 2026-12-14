@@ -1,0 +1,1542 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python Signal Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{
+  --bg:#0d1014; --panel:#141920; --panel2:#1a2029; --line:#252d38; --line2:#323c4a;
+  --text:#d9e0e8; --muted:#7f8b99; --dim:#5a6573;
+  --accent:#e8b04b; --accent-ink:#1a1306;
+  --up:#2fbf86; --down:#ef5a5a; --info:#5aa7ef;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace; --sans:'IBM Plex Sans',system-ui,sans-serif;
+  --r:8px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+a{color:var(--info)}
+button,input,select,textarea{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20}
+.brand{font-family:var(--mono);font-weight:600;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
+.brand .mark{width:22px;height:22px;border-radius:5px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:13px;font-weight:700}
+.brand small{color:var(--muted);font-weight:400}
+.hdr-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chip{font-family:var(--mono);font-size:11.5px;padding:3px 8px;border:1px solid var(--line2);border-radius:99px;color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--up);border-color:#1e5c45}.chip.warn{color:var(--accent);border-color:#6b5222}.chip.bad{color:var(--down);border-color:#6b2a2a}
+.layout{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:calc(100vh - 51px)}
+aside{border-right:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--panel)}
+main{padding:16px 18px 60px;display:flex;flex-direction:column;gap:14px;min-width:0}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.btn{border:1px solid var(--line2);background:var(--panel2);padding:7px 12px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.danger{color:var(--down)}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.5;cursor:wait}
+.btn.sm{padding:4px 9px;font-size:12.5px}
+.slist{display:flex;flex-direction:column;gap:6px;overflow:auto}
+.sitem{border:1px solid var(--line);border-radius:7px;padding:9px 10px;cursor:pointer;background:var(--panel2);display:grid;gap:3px}
+.sitem:hover{border-color:var(--line2)}
+.sitem.active{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.sitem .nm{display:flex;align-items:center;gap:7px;font-weight:500}
+.sitem .sub{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+.dot.live{background:var(--up);box-shadow:0 0 0 3px #2fbf8633,0 0 8px #2fbf8688}
+.dot.error{background:#f2c94c;box-shadow:0 0 0 3px #f2c94c33,0 0 8px #f2c94c88}
+.dot.stopped{background:var(--down);box-shadow:0 0 0 3px #ef5a5a33}
+.dot.paused{background:var(--info);box-shadow:0 0 0 3px #5aa7ef33,0 0 8px #5aa7ef88}
+.dot.running{animation:p 1s infinite}
+.pill{display:inline-flex;align-items:center;gap:7px;font-weight:600;letter-spacing:.06em;padding:2px 10px 2px 8px;border-radius:99px;border:1px solid var(--line2)}
+.pill.paused{color:var(--info);border-color:#1d3550}.pill.live{color:var(--up);border-color:#1e5c45}.pill.error{color:#f2c94c;border-color:#6b5a22}.pill.stopped{color:var(--down);border-color:#6b2a2a}
+.sitem .st-paused{color:var(--info)}.sitem .st-live{color:var(--up)}.sitem .st-error{color:#f2c94c}.sitem .st-stopped{color:var(--down)}
+@keyframes p{50%{opacity:.35}}
+.empty{color:var(--muted);font-size:13px;padding:6px 2px}
+label{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:6px;padding:7px 9px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
+.grid{display:grid;gap:10px}
+.g6{grid-template-columns:2fr 1.6fr 1.2fr .8fr .8fr auto}
+.g2{grid-template-columns:1fr 1fr}
+.toggle{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;padding-top:20px;white-space:nowrap}
+.toggle input{display:none}
+.toggle .sw{width:36px;height:20px;border-radius:99px;background:var(--line2);position:relative;transition:.15s}
+.toggle .sw::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:var(--text);top:3px;left:3px;transition:.15s}
+.toggle input:checked + .sw{background:var(--up)}
+.toggle input:checked + .sw::after{left:19px}
+.editor-wrap{border:1px solid var(--line2);border-radius:6px;overflow:hidden}
+.CodeMirror{height:430px;font-family:var(--mono);font-size:13px;background:#0a0d11;color:#d9e0e8}
+.CodeMirror-gutters{background:#0a0d11;border-right:1px solid var(--line)}
+.CodeMirror-linenumber{color:#465160}
+.CodeMirror-cursor{border-left-color:var(--accent)}
+.CodeMirror-selected,.CodeMirror-focused .CodeMirror-selected{background:#2a3442!important}
+.cm-s-default .cm-keyword{color:#e8b04b}.cm-s-default .cm-def{color:#7cc4ff}.cm-s-default .cm-string{color:#9ad48a}
+.cm-s-default .cm-comment{color:#5f6b79;font-style:italic}.cm-s-default .cm-number{color:#e48f6a}.cm-s-default .cm-variable{color:#d9e0e8}
+.cm-s-default .cm-builtin{color:#c79bff}.cm-s-default .cm-operator{color:#a8b3c0}.cm-s-default .cm-property{color:#b9c6d4}.cm-s-default .cm-variable-2{color:#b9c6d4}
+#codeFallback{height:430px;border:0;border-radius:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;position:sticky;bottom:0;z-index:10;background:linear-gradient(transparent,var(--bg) 30%);padding:14px 0 4px}
+.actions .sp{flex:1}
+.status{display:flex;gap:16px;flex-wrap:wrap;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.status b{color:var(--text);font-weight:500}
+.status .err{color:var(--down)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 12px}
+.tab{padding:7px 12px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.active{color:var(--text);border-color:var(--accent)}
+#chart{height:340px;width:100%}
+.out-msg{font-family:var(--mono);font-size:12.5px;padding:8px 10px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);margin-bottom:10px}
+.out-msg.ok{border-color:#1e5c45}.out-msg.bad{border-color:#6b2a2a;color:#ffb4b4}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 11px;font-family:var(--mono)}
+.stat span{display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+pre{margin:0;font-family:var(--mono);font-size:12px;white-space:pre-wrap;word-break:break-word;background:#0a0d11;border:1px solid var(--line);border-radius:6px;padding:10px;max-height:340px;overflow:auto}
+.sig{border:1px solid var(--line);border-radius:6px;padding:9px 10px;margin-bottom:8px;background:var(--panel2)}
+.sig .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:12.5px;margin-bottom:6px}
+.badge{font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 7px;border-radius:4px;text-transform:uppercase;background:var(--line2)}
+.badge.buy{background:#163d2e;color:var(--up)}.badge.sell{background:#4a1e1e;color:#ff8b8b}.badge.close{background:#1d3550;color:var(--info)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+td.mono{font-family:var(--mono)}
+.tbl-wrap{overflow:auto}
+.ph{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 8px}
+.ph button{font-family:var(--mono);font-size:11.5px;padding:2px 7px;border:1px dashed var(--line2);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
+.ph button:hover{color:var(--accent);border-color:var(--accent)}
+details.help summary{cursor:pointer;color:var(--muted);font-size:13px}
+details.help pre{margin-top:10px;max-height:none}
+.hint{font-size:12px;color:var(--dim);margin-top:5px}
+.builder{border-color:#4a3a1c;background:linear-gradient(180deg,#1a1710,var(--panel) 120px)}
+.bgrid{grid-template-columns:1fr 1fr;max-width:640px}
+.bfields{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.bfields .ck{display:flex;align-items:center;gap:7px;padding-top:20px;font-size:13px;color:var(--text)}
+.bfields .ck input{width:auto}
+.bsec{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);margin:14px 0 6px;font-weight:600}
+.bsec span{color:var(--dim);text-transform:none;letter-spacing:0;font-weight:400}
+.bdesc{margin:10px 0 8px;color:var(--muted);font-size:13px;max-width:900px}
+.legs{display:flex;flex-direction:column;gap:6px}
+.legs .lrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:12px}
+.legs .lrow > span:first-child{color:var(--muted);min-width:92px}
+.leg{padding:3px 8px;border-radius:4px;border:1px solid var(--line2)}
+.leg.b{color:var(--up);border-color:#1e5c45;background:#12261e}.leg.s{color:#ff8b8b;border-color:#6b2a2a;background:#2a1515}
+.sym-wrap{position:relative}
+.hot{position:absolute;top:100%;left:0;margin-top:4px;min-width:300px;z-index:30;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;box-shadow:0 10px 30px #0009;overflow:hidden}
+.hot .hd{display:flex;justify-content:space-between;padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);border-bottom:1px solid var(--line)}
+.hot .it{display:grid;grid-template-columns:22px 1fr auto auto;gap:10px;align-items:center;padding:7px 10px;cursor:pointer;font-family:var(--mono);font-size:12.5px}
+.hot .it:hover,.hot .it.sel{background:#232b36}
+.hot .rk{color:var(--dim);font-size:11px}
+.hot .px{color:var(--muted);text-align:right}
+.hot .ch{min-width:62px;text-align:right}
+.hot .ch.up{color:var(--up)}.hot .ch.dn{color:var(--down)}
+.hot .note{padding:7px 10px;font-size:11.5px;color:var(--accent);border-top:1px solid var(--line)}
+.sitem{position:relative;padding-right:84px}
+.pctl{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;gap:6px}
+.pbtn{width:32px;height:32px;border-radius:50%;border:1px solid var(--line2);
+  background:var(--bg);display:grid;place-items:center;cursor:pointer;padding:0;transition:.12s}
+.pbtn svg{width:13px;height:13px;fill:currentColor}
+.pbtn.play{color:var(--up)}.pbtn.play:hover{background:#12261e;border-color:var(--up)}
+.pbtn.pause{color:var(--info)}.pbtn.pause:hover{background:#13243a;border-color:var(--info)}
+.pbtn.stop{color:var(--down)}.pbtn.stop:hover{background:#2a1515;border-color:var(--down)}
+.pbtn:disabled{opacity:.4;cursor:wait}
+[hidden]{display:none!important}
+.modal-bg{position:fixed;inset:0;background:#000a;z-index:60;display:grid;place-items:center;padding:16px}
+.modal{background:var(--panel);border:1px solid var(--line2);border-radius:10px;width:min(440px,100%);box-shadow:0 20px 60px #000c;overflow:hidden}
+.modal .mh{display:flex;align-items:center;gap:10px;padding:16px 18px 6px;font-weight:600;font-size:15px}
+.modal .mh .ic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none}
+.modal .mh .ic svg{width:13px;height:13px;fill:currentColor}
+.modal.pause .ic{background:#13243a;color:var(--info)}.modal.play .ic{background:#12261e;color:var(--up)}.modal.stop .ic{background:#2a1515;color:var(--down)}
+.modal .mb{padding:4px 18px 4px 58px;color:var(--muted);font-size:13.5px}
+.modal .mb p{margin:6px 0}.modal .mb b{color:var(--text);font-weight:500}
+.modal .mb .warn{color:#f2c94c}
+.modal .mf{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px 16px}
+.btn.hold{background:var(--info);border-color:var(--info);color:#06101a;font-weight:600}
+.modal .mb ul{margin:6px 0;padding-left:18px}.modal .mb li{margin:3px 0;color:var(--text);font-family:var(--mono);font-size:12.5px}
+.ohead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.ohead select{width:auto;padding:4px 8px;font-size:12.5px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;margin-left:auto}
+.seg button{background:transparent;border:0;padding:5px 10px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--panel2);color:var(--text)}
+.kind{font-family:var(--mono);font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:4px;letter-spacing:.04em}
+.kind.entry{background:#12261e;color:var(--up)}.kind.exit{background:#1d3550;color:var(--info)}.kind.reverse{background:#3a2d12;color:var(--accent)}.kind.signal{background:var(--line2);color:var(--muted)}
+.ost{font-family:var(--mono);font-size:11px;font-weight:600}
+.ost.sent{color:var(--up)}.ost.failed{color:var(--down)}.ost.skipped{color:var(--dim)}.ost.no_webhook{color:#f2c94c}
+.pnl.up{color:var(--up)}.pnl.dn{color:var(--down)}
+tr.orow{cursor:pointer}tr.orow:hover td{background:#171d25}
+tr.odet td{background:#0f1318;padding:10px 12px}
+.odet .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:760px){.odet .grid2{grid-template-columns:1fr}}
+.btn.go{background:var(--up);border-color:var(--up);color:#06150f;font-weight:600}
+.btn.halt{background:var(--down);border-color:var(--down);color:#1a0606;font-weight:600}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--line2);padding:10px 14px;border-radius:7px;z-index:50;max-width:420px;font-size:13px;box-shadow:0 8px 30px #0008;display:none}
+.toast.bad{border-color:var(--down)}.toast.good{border-color:var(--up)}
+@media (max-width:1000px){.g6{grid-template-columns:1fr 1fr}.toggle{padding-top:0}}
+@media (max-width:760px){
+  .layout{grid-template-columns:1fr}
+  aside{border-right:0;border-bottom:1px solid var(--line)}
+  .slist{max-height:220px}
+  main{padding:14px 16px 60px}
+  .g2{grid-template-columns:1fr}
+  header{padding:10px 16px}
+  .brand small{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="mark">ƒ</div>Python Signal Hub <small>strategy → signal → webhook</small></div>
+  <span class="chip" id="clock" title="Malaysia time · New York time"></span>
+  <div class="hdr-right" id="hdrChips"></div>
+  <button class="btn sm ghost" id="tokenBtn" title="Admin token">🔑</button>
+</header>
+
+<div class="layout">
+<aside>
+  <div style="display:flex;gap:6px">
+    <button class="btn primary" style="flex:1" id="newBtn">+ New strategy</button>
+  </div>
+  <div>
+    <label for="exampleSel">Start from an example</label>
+    <select id="exampleSel"><option value="">Choose…</option></select>
+  </div>
+  <div>
+    <label for="optSel">Option strategy builder</label>
+    <select id="optSel"><option value="">Choose a strategy…</option></select>
+  </div>
+  <h2 style="margin:4px 0 0">Strategies</h2>
+  <div class="slist" id="slist"><div class="empty">Nothing saved yet.</div></div>
+</aside>
+
+<main>
+  <section class="card builder" id="builder" hidden>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <h2 style="margin:0">Option strategy builder</h2>
+      <span class="chip" id="bTypeChip"></span>
+      <button class="btn sm ghost" id="bClose" style="margin-left:auto">Hide builder</button>
+    </div>
+    <div class="grid bgrid">
+      <div><label>Strategy</label><select id="bType"></select></div>
+      <div><label>Entry trigger</label><select id="bTrigger"></select></div>
+    </div>
+    <p class="bdesc" id="bDesc"></p>
+    <div class="legs" id="bLegs"></div>
+    <div class="bsec">Strikes &amp; size</div><div class="grid bfields" id="bLegFields"></div>
+    <div class="bsec">Entry trigger settings</div><div class="grid bfields" id="bTrigFields"></div>
+    <div class="bsec">Exits &amp; trading window <span>(New York time)</span></div><div class="grid bfields" id="bExitFields"></div>
+    <div class="hint">Signals are computed on the underlying's candles (Symbol below); contracts come from Alpaca's live option chain.
+      Strike distances are in <b>strike steps from at-the-money</b>. Changing a number only updates Params; changing the strategy or trigger regenerates the code.</div>
+  </section>
+
+  <section class="card">
+    <h2>Strategy</h2>
+    <div class="grid g6">
+      <div><label>Name</label><input id="f_name" placeholder="My strategy"></div>
+      <div><label>Data source</label><select id="f_source"></select></div>
+      <div class="sym-wrap"><label>Symbol</label><input id="f_symbol" placeholder="BTCUSDT" autocomplete="off">
+        <div class="hot" id="hotList" hidden></div></div>
+      <div><label>Timeframe</label><select id="f_timeframe"></select></div>
+      <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
+      <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
+    </div>
+    <div class="status" id="liveStatus" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Python code</h2>
+    <div class="editor-wrap"><textarea id="codeFallback" spellcheck="false"></textarea></div>
+    <div class="grid g2" style="margin-top:12px">
+      <div>
+        <label>Params (JSON) — available as <code>ctx.params</code></label>
+        <textarea id="f_params" rows="5" spellcheck="false">{"qty": 1}</textarea>
+      </div>
+      <div>
+        <details class="help" open>
+          <summary>How to write a strategy</summary>
+<pre>def on_bar(df, ctx):
+    # df  : closed candles, newest last (open high low close volume, UTC index)
+    # ctx : symbol, timeframe, params, position, state, close, time
+    #       candles(symbol, timeframe, limit, source)  extra data
+    #       option_chain(underlying, type=, expiration=…)
+    #       pick_option(underlying, side="call", dte=0, offset=0)
+    # helpers: ema sma rma rsi atr macd bbands supertrend
+    #          highest lowest crossover crossunder  (+ pd, np)
+    # return None, "buy", {"action": "sell", "qty": 2, ...}
+    #        or a list of signals. Extra keys go into the webhook.</pre>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Webhook</h2>
+    <div class="grid g2">
+      <div>
+        <label>Webhook URL(s) — one per line</label>
+        <textarea id="f_webhooks" rows="3" spellcheck="false" placeholder="https://your-site.com/webhook"></textarea>
+        <label style="margin-top:10px">Extra headers (JSON)</label>
+        <textarea id="f_headers" rows="3" spellcheck="false" placeholder='{"X-Webhook-Secret": "…"}'>{}</textarea>
+        <div class="hint">Empty template = a default JSON body with every field below.</div>
+      </div>
+      <div>
+        <label>Payload template (optional)</label>
+        <textarea id="f_template" rows="9" spellcheck="false" placeholder="Leave empty to send the default JSON"></textarea>
+        <div class="ph" id="phList"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn sm" id="tplBtn">Insert JSON template</button>
+          <button class="btn sm" id="hookTestBtn">Send test webhook</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button class="btn primary" id="saveBtn">Save</button>
+    <button class="btn" id="testBtn" title="Run on the newest closed bar — nothing is sent">Test latest bar</button>
+    <button class="btn" id="replayBtn" title="Run bar-by-bar over the lookback window — nothing is sent">Replay history</button>
+    <button class="btn" id="runBtn" title="Run live now and send any signal">Run now &amp; send</button>
+    <span class="sp"></span>
+    <button class="btn ghost" id="resetBtn" title="Clear ctx.state, position and the last-bar pointer">Reset state</button>
+    <button class="btn ghost danger" id="delBtn">Delete</button>
+  </div>
+
+  <section class="card">
+    <div class="tabs" id="outTabs">
+      <div class="tab active" data-t="chart">Chart</div>
+      <div class="tab" data-t="signals">Signals</div>
+      <div class="tab" data-t="logs">Logs</div>
+    </div>
+    <div id="outMsg" class="out-msg">Test or replay a strategy to see candles and signals here.</div>
+    <div id="pane-chart"><div class="stats" id="stats"></div><div id="chart"></div></div>
+    <div id="pane-signals" hidden><div id="sigList" class="empty">No signals yet.</div></div>
+    <div id="pane-logs" hidden><pre id="logs">—</pre></div>
+  </section>
+
+  <section class="card" id="ordersCard">
+    <div class="ohead">
+      <h2 style="margin:0">Order records</h2>
+      <div class="seg" id="oScope"><button data-scope="cur" class="on">This strategy</button><button data-scope="all">All strategies</button></div>
+      <select id="oStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="sent">Sent</option><option value="failed">Failed</option><option value="no_webhook">No webhook</option><option value="skipped">Skipped (paused)</option></select>
+      <select id="oKind" aria-label="Filter by type"><option value="">All types</option><option value="entry">Entries</option><option value="exit">Exits</option><option value="reverse">Reversals</option></select>
+      <button class="btn sm" id="oCsv">Export CSV</button>
+      <button class="btn sm" id="histBtn">Refresh</button>
+    </div>
+    <div class="stats" id="oStats"></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Time (MYT)</th><th>Strategy</th><th>Type</th><th>Action</th><th>Symbol</th><th>Qty</th><th>Price</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr></thead>
+      <tbody id="hist"><tr><td colspan="11" class="empty">No orders yet.</td></tr></tbody>
+    </table></div>
+    <div class="hint">Every signal is recorded as an order: sent, failed, or skipped while paused. P&amp;L is realized profit from the signal prices (average-cost; options ×100), before fees and slippage — your broker's fills may differ.</div>
+  </section>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+<div class="modal-bg" id="modalBg" hidden></div>
+
+<script>
+// Keep relative API paths working behind a URL prefix (e.g. /admin/py-signal/)
+if (!location.pathname.endsWith('/') && !location.pathname.endsWith('.html')) location.replace(location.pathname + '/' + location.search);
+
+const EXAMPLES = {
+  btc_range: {name:'BTCUSDT range L/S — A/B/C (from iQuant)', source:'binance_futures', symbol:'BTCUSDT', timeframe:'1m', params:{"group": "B", "signal_tf": "15m", "capital": 1000, "position_pct": 100, "qty": 0, "qty_step": 0.001, "fee_per_side": 0.001, "rebate": 0.00035, "max_daily_dd_pct": 3, "ema_fast": 4, "ema_slow": 6, "special_range": false, "range_low": 73000, "range_high": 77000, "trigger_bars": 1, "warmup": 30}, code:
+`# BTCUSDT Range Long-Short — A/B/C comparison (converted from the iQuant JavaScript version)
+# source: binance_futures   symbol: BTCUSDT   timeframe: 1m
+# params: {"group": "B", "signal_tf": "15m", "capital": 1000, "position_pct": 100, "qty": 0, "qty_step": 0.001, "fee_per_side": 0.001, "rebate": 0.00035, "max_daily_dd_pct": 3, "ema_fast": 4, "ema_slow": 6, "special_range": false, "range_low": 73000, "range_high": 77000, "trigger_bars": 1, "warmup": 30}
+#
+# Groups
+#   A = baseline EMA 4/6 cross on closed 15m bars (long only, no cooldown)
+#   B = range strategy + 30 min cooldown after each exit
+#   C = range strategy + 15 min cooldown after each exit
+#
+# Range strategy (B / C)
+#   Range      : previous full UTC day high / low   (or the fixed special range when special_range = true)
+#   Long setup : a closed 15m bar touches the range low and closes back inside it
+#   Short setup: a closed 15m bar touches the range high and closes back inside it
+#   Entry      : during the NEXT 15m bar, a 1m close breaks the setup bar's high (long) / low (short)
+#   Stop loss  : beyond the setup bar's other extreme (long: its low, short: its high)
+#   Take profit: range midpoint (fixed at entry)
+#   A 15m close above the range pauses shorts, below the range pauses longs (until the next UTC day)
+#   Max 1 open position. Daily drawdown >= max_daily_dd_pct closes the position and stops trading until the next UTC day.
+#
+# Run it on the 1m timeframe: signals come from closed 15m bars, entries and TP/SL are checked on every 1m close.
+# Stats (trade id, daily turnover, round trips, max drawdown, PnL before rebate, rebate) print to the Logs tab
+# and are kept in ctx.state["daily"] (last 60 UTC days). fee_per_side / rebate are fractions: 0.001 = 0.1 %.
+
+import math
+
+
+def ema_sma_seed(values, n):
+    """EMA seeded with the SMA of the first n values — same as calcEMA in the original script."""
+    out = [float("nan")] * len(values)
+    n = int(n)
+    if len(values) < n:
+        return out
+    k = 2 / (n + 1)
+    out[n - 1] = sum(values[:n]) / n
+    for i in range(n, len(values)):
+        out[i] = values[i] * k + out[i - 1] * (1 - k)
+    return out
+
+
+def equity(st, p, price, pos):
+    unreal = 0.0
+    if pos and st.get("entry"):
+        unreal = (price - st["entry"]) * pos          # pos is negative for a short
+    return p["capital"] + st["gross"] - st["fees"] + st["rebate_total"] + unreal
+
+
+def size(st, p, price, pos):
+    if float(p.get("qty") or 0) > 0:
+        return float(p["qty"])
+    step = float(p.get("qty_step") or 0.001)
+    raw = equity(st, p, price, pos) * p["position_pct"] / 100 / price
+    return round(math.floor(raw / step) * step, 8)
+
+
+def book_fill(st, p, qty, price):
+    notional = qty * price
+    st["fees"] += notional * p["fee_per_side"]
+    st["rebate_total"] += notional * p["rebate"]
+    st["day_turnover"] += notional
+
+
+def open_trade(st, p, side, qty, price, now, reason, tp=None, sl=None):
+    book_fill(st, p, qty, price)
+    st["trade_seq"] += 1
+    tid = f'{p["group"]}-{st["trade_seq"]}'
+    st.update(side=side, entry=price, qty=qty, tp=tp, sl=sl, trade_id=tid, opened=now)
+    st["pend_long"] = st["pend_short"] = None          # max 1 position: drop any other setup
+    print(f"OPEN {side} {qty} @ {price:.2f}  tp={tp} sl={sl}  [{tid}] {reason}")
+    return {"action": "buy" if side == "long" else "sell", "qty": qty, "price": price,
+            "side": side, "intent": f"open_{side}", "trade_id": tid, "group": p["group"],
+            "take_profit": tp, "stop_loss": sl, "reason": reason}
+
+
+def close_trade(st, p, price, now, reason):
+    side, qty, entry = st["side"], st["qty"], st["entry"]
+    gross = (price - entry) * qty * (1 if side == "long" else -1)
+    st["gross"] += gross
+    book_fill(st, p, qty, price)
+    st["day_round_trips"] += 1
+    st["last_exit"] = now
+    tid = st["trade_id"]
+    fees = qty * (entry + price) * p["fee_per_side"]
+    print(f"CLOSE {side} {qty} @ {price:.2f}  gross {gross:+.2f}  net {gross - fees:+.2f}  [{tid}] {reason}")
+    for k in ("side", "entry", "qty", "tp", "sl", "trade_id", "opened"):
+        st[k] = None
+    return {"action": "sell" if side == "long" else "buy", "qty": qty, "price": price,
+            "side": side, "intent": f"close_{side}", "trade_id": tid, "group": p["group"],
+            "gross_pnl": round(gross, 4), "net_pnl_before_rebate": round(gross - fees, 4), "reason": reason}
+
+
+def defaults(ctx):
+    p = {"group": "B", "signal_tf": "15m", "capital": 1000, "position_pct": 100, "qty": 0, "qty_step": 0.001,
+         "fee_per_side": 0.001, "rebate": 0.00035, "max_daily_dd_pct": 3, "ema_fast": 4, "ema_slow": 6,
+         "special_range": False, "range_low": 73000, "range_high": 77000, "trigger_bars": 1}
+    p.update(ctx.params or {})
+    p["group"] = str(p["group"]).upper()
+    p["cooldown_min"] = {"B": 30, "C": 15}.get(p["group"], 0)
+    for k in ("capital", "position_pct", "fee_per_side", "rebate", "max_daily_dd_pct", "range_low", "range_high"):
+        p[k] = float(p[k])
+    return p
+
+
+def new_day(ctx, st, p, day, price, pos):
+    if st.get("day"):                       # keep a summary of the day that just ended
+        st["daily"] = (st.get("daily") or [])[-59:] + [{
+            "day": st["day"], "turnover": round(st["day_turnover"], 2), "round_trips": st["day_round_trips"],
+            "max_dd_pct": round(st["day_max_dd"], 3), "pnl_before_rebate": round(st["gross"] - st["fees"], 4),
+            "rebate": round(st["rebate_total"], 4), "range": [st["range_low"], st["range_high"]]}]
+    if p["special_range"]:
+        lo, hi = p["range_low"], p["range_high"]
+    else:
+        d = ctx.candles(timeframe="1d", limit=10)
+        if d.empty:
+            lo = hi = None
+        else:
+            lo, hi = float(d.low.iloc[-1]), float(d.high.iloc[-1])   # last CLOSED UTC day
+    eq = equity(st, p, price, pos)
+    st.update(day=day, range_low=lo, range_high=hi, pause_long=False, pause_short=False,
+              pend_long=None, pend_short=None, halted=False, day_peak=eq, day_max_dd=0.0,
+              day_turnover=0.0, day_round_trips=0)
+    print(f"NEW UTC DAY {day}: range {lo} – {hi}  equity {eq:.2f}")
+
+
+def on_bar(df, ctx):
+    p = defaults(ctx)
+    st = ctx.state
+    for k, v in (("gross", 0.0), ("fees", 0.0), ("rebate_total", 0.0), ("trade_seq", 0), ("last_exit", 0),
+                 ("max_dd", 0.0), ("side", None)):
+        st.setdefault(k, v)
+
+    bar = df.iloc[-1]
+    price, hi1, lo1 = float(bar.close), float(bar.high), float(bar.low)
+    now = int(df.index[-1].timestamp()) + 60          # close time of this 1m bar (epoch seconds)
+    pos = float(ctx.position or 0)
+
+    # position bookkeeping out of sync (e.g. Reset state) -> trust ctx.position
+    if abs(pos) < 1e-12 and st["side"]:
+        for k in ("side", "entry", "qty", "tp", "sl", "trade_id", "opened"):
+            st[k] = None
+    if abs(pos) > 1e-12 and not st["side"]:
+        print("open position without trade details (state was reset) — closing it")
+        st.update(side="long" if pos > 0 else "short", entry=price, qty=abs(pos), trade_id="unknown")
+        return close_trade(st, p, price, now, "unknown position after state reset")
+
+    # ---------------- new UTC day ----------------
+    day = df.index[-1].strftime("%Y-%m-%d")
+    if st.get("day") != day:
+        new_day(ctx, st, p, day, price, pos)
+    if st.get("range_low") is None:
+        return None
+
+    # ---------------- daily drawdown stop ----------------
+    eq = equity(st, p, price, pos)
+    st["day_peak"] = max(st["day_peak"], eq)
+    dd = (st["day_peak"] - eq) / st["day_peak"] * 100 if st["day_peak"] > 0 else 0.0
+    st["day_max_dd"] = max(st["day_max_dd"], dd)
+    st["max_dd"] = max(st["max_dd"], dd)
+    if dd >= p["max_daily_dd_pct"] and not st.get("halted"):
+        st["halted"] = True
+        print(f"DAILY DRAWDOWN {dd:.2f}% >= {p['max_daily_dd_pct']}% — trading stopped until the next UTC day")
+        if st["side"]:
+            return close_trade(st, p, price, now, f"daily drawdown stop {dd:.2f}%")
+    if st.get("halted"):
+        return None
+
+    # ---------------- exits on the 1m bar (B / C) ----------------
+    if st["side"] and p["group"] != "A":
+        if st["side"] == "long":
+            if lo1 <= st["sl"]:
+                return close_trade(st, p, price, now, f"stop loss {st['sl']:.2f}")
+            if hi1 >= st["tp"]:
+                return close_trade(st, p, price, now, f"take profit {st['tp']:.2f}")
+        else:
+            if hi1 >= st["sl"]:
+                return close_trade(st, p, price, now, f"stop loss {st['sl']:.2f}")
+            if lo1 <= st["tp"]:
+                return close_trade(st, p, price, now, f"take profit {st['tp']:.2f}")
+
+    flat = not st["side"]
+    cooldown = now - (st["last_exit"] or 0) < p["cooldown_min"] * 60
+    rl, rh = st["range_low"], st["range_high"]
+    mid = (rl + rh) / 2
+
+    # ---------------- entries on the 1m close (B / C) ----------------
+    if flat and not cooldown and p["group"] != "A":
+        pl, ps = st.get("pend_long"), st.get("pend_short")
+        if pl and now > pl["expires"]:
+            st["pend_long"] = pl = None
+        if ps and now > ps["expires"]:
+            st["pend_short"] = ps = None
+        if pl and not st["pause_long"] and price > pl["high"]:
+            if mid > price:
+                q = size(st, p, price, pos)
+                if q > 0:
+                    return open_trade(st, p, "long", q, price, now, "support bounce breakout",
+                                      tp=round(mid, 2), sl=pl["low"])
+            else:
+                print("long trigger skipped: price already above the range midpoint")
+                st["pend_long"] = None
+        if ps and not st["pause_short"] and price < ps["low"]:
+            if mid < price:
+                q = size(st, p, price, pos)
+                if q > 0:
+                    return open_trade(st, p, "short", q, price, now, "resistance rejection breakdown",
+                                      tp=round(mid, 2), sl=ps["high"])
+            else:
+                print("short trigger skipped: price already below the range midpoint")
+                st["pend_short"] = None
+
+    # ---------------- once per closed signal bar (15m) ----------------
+    sig = ctx.candles(timeframe=p["signal_tf"], limit=300)
+    if sig.empty:
+        return None
+    sig_key = sig.index[-1].isoformat()
+    if st.get("last_sig_bar") == sig_key:
+        return None
+    st["last_sig_bar"] = sig_key
+    sb = sig.iloc[-1]
+    sb_close_time = int(sig.index[-1].timestamp()) + {"5m": 300, "15m": 900, "30m": 1800, "1h": 3600}.get(p["signal_tf"], 900)
+
+    if p["group"] == "A":                                  # baseline EMA cross, long only
+        closes = [float(x) for x in sig.close]
+        f, s = ema_sma_seed(closes, p["ema_fast"]), ema_sma_seed(closes, p["ema_slow"])
+        if len(closes) < 2 or any(math.isnan(x) for x in (f[-2], s[-2], f[-1], s[-1])):
+            return None
+        up, down = f[-2] <= s[-2] and f[-1] > s[-1], f[-2] >= s[-2] and f[-1] < s[-1]
+        if st["side"] == "long" and down:
+            return close_trade(st, p, price, now, "EMA cross down")
+        if flat and up:
+            q = size(st, p, price, pos)
+            if q > 0:
+                return open_trade(st, p, "long", q, price, now, "EMA cross up")
+        return None
+
+    # range-break pause, judged on the closed signal bar
+    if float(sb.close) > rh and not st["pause_short"]:
+        st["pause_short"] = True
+        print(f"15m close {float(sb.close):.2f} above range high {rh} — shorts paused for today")
+    if float(sb.close) < rl and not st["pause_long"]:
+        st["pause_long"] = True
+        print(f"15m close {float(sb.close):.2f} below range low {rl} — longs paused for today")
+
+    # capture new setups only while flat and out of cooldown (as in the original)
+    if flat and not cooldown:
+        window = sb_close_time + int(p["trigger_bars"]) * (sb_close_time - int(sig.index[-1].timestamp()))
+        rec = {"high": float(sb.high), "low": float(sb.low), "bar": sig_key, "expires": window}
+        if float(sb.low) <= rl < float(sb.close):
+            st["pend_long"] = rec
+            print(f"LONG setup: 15m bar touched support {rl} and closed {float(sb.close):.2f} — buy above {rec['high']:.2f}")
+        if float(sb.high) >= rh > float(sb.close):
+            st["pend_short"] = dict(rec)
+            print(f"SHORT setup: 15m bar touched resistance {rh} and closed {float(sb.close):.2f} — sell below {rec['low']:.2f}")
+
+    print(f"[{p['group']}] range {rl}–{rh} mid {mid:.2f} | pos {pos} | trades {st['trade_seq']} "
+          f"| day turnover {st['day_turnover']:.0f} round trips {st['day_round_trips']} "
+          f"| PnL before rebate {st['gross'] - st['fees']:+.2f} rebate {st['rebate_total']:+.2f} | max DD {st['max_dd']:.2f}%")
+    return None
+`},
+  demo: {name:'Demo — EMA cross', source:'demo', symbol:'DEMO', timeframe:'1m', params:{qty:1, fast:9, slow:21}, code:
+`# Runs on random demo data — use it to try the page and your webhook.
+def on_bar(df, ctx):
+    fast = ema(df.close, ctx.params.get("fast", 9))
+    slow = ema(df.close, ctx.params.get("slow", 21))
+
+    if crossover(fast, slow) and ctx.position <= 0:
+        return {"action": "buy", "comment": "EMA up-cross"}
+    if crossunder(fast, slow) and ctx.position > 0:
+        return {"action": "sell", "qty": ctx.position, "comment": "EMA down-cross"}
+`},
+  ema_crypto: {name:'BTC futures — EMA cross L/S', source:'binance_futures', symbol:'BTCUSDT', timeframe:'15m', params:{qty:0.01, fast:9, slow:21, warmup:50}, code:
+`# Binance USDT-M futures, long & short. Flips position on each cross.
+def on_bar(df, ctx):
+    p = ctx.params
+    fast, slow = ema(df.close, p.get("fast", 9)), ema(df.close, p.get("slow", 21))
+    qty = p.get("qty", 0.01)
+
+    if crossover(fast, slow) and ctx.position <= 0:
+        sigs = [{"action": "close", "comment": "cover short"}] if ctx.position < 0 else []
+        return sigs + [{"action": "buy", "qty": qty, "side": "long"}]
+
+    if crossunder(fast, slow) and ctx.position >= 0:
+        sigs = [{"action": "close", "comment": "exit long"}] if ctx.position > 0 else []
+        return sigs + [{"action": "sell", "qty": qty, "side": "short"}]
+`},
+  supertrend_stock: {name:'QQQ — Supertrend flip (long)', source:'alpaca_stock', symbol:'QQQ', timeframe:'5m', params:{qty:1, max_position:5}, code:
+`# Alpaca stock data. Enter on Supertrend(7,2) turning bullish,
+# exit on Supertrend(10,2) turning bearish. Long only.
+def on_bar(df, ctx):
+    entry = supertrend(df, 7, 2).direction
+    exit_ = supertrend(df, 10, 2).direction
+    qty = ctx.params.get("qty", 1)
+    max_pos = ctx.params.get("max_position", 5)
+
+    if entry.iloc[-2] == -1 and entry.iloc[-1] == 1 and ctx.position + qty <= max_pos:
+        return {"action": "buy", "qty": qty, "comment": "ST(7,2) bullish"}
+
+    if ctx.position > 0 and exit_.iloc[-2] == 1 and exit_.iloc[-1] == -1:
+        return {"action": "sell", "qty": ctx.position, "comment": "ST(10,2) bearish"}
+`},
+  rsi_reversal: {name:'TSLA — RSI 35/65 reversal', source:'alpaca_stock', symbol:'TSLA', timeframe:'15m', params:{qty:1, length:14, buy_below:35, sell_above:65}, code:
+`# Buy when RSI crosses back up through the oversold line, sell at overbought.
+def on_bar(df, ctx):
+    p = ctx.params
+    r = rsi(df.close, p.get("length", 14))
+    print("RSI", round(r.iloc[-1], 2))          # shows in the Logs tab
+
+    if ctx.position <= 0 and crossover(r, p.get("buy_below", 35)):
+        return {"action": "buy", "qty": p.get("qty", 1), "rsi": round(r.iloc[-1], 2)}
+
+    if ctx.position > 0 and crossover(r, p.get("sell_above", 65)):
+        return {"action": "sell", "qty": ctx.position, "rsi": round(r.iloc[-1], 2)}
+`},
+  options: {name:'QQQ options — EMA cross calls/puts', source:'alpaca_stock', symbol:'QQQ', timeframe:'5m', params:{qty:1, dte:0, offset:0}, code:
+`# Signal on the underlying (QQQ 5m), trade an ATM option chosen from
+# Alpaca's live chain. Needs ALPACA keys on the server.
+def on_bar(df, ctx):
+    p = ctx.params
+    fast, slow = ema(df.close, 9), ema(df.close, 21)
+    held = ctx.state.get("contract")
+
+    # exit the open contract when the trend flips against it
+    if held:
+        flip = crossunder(fast, slow) if held["type"] == "call" else crossover(fast, slow)
+        if flip:
+            ctx.state.pop("contract")
+            return {"action": "sell", "symbol": held["symbol"], "qty": held["qty"],
+                    "asset": "option", "underlying": ctx.symbol}
+        return None
+
+    side = "call" if crossover(fast, slow) else "put" if crossunder(fast, slow) else None
+    if not side:
+        return None
+    c = ctx.pick_option(side=side, dte=p.get("dte", 0), offset=p.get("offset", 0))
+    if not c:
+        ctx.log("no contract found")
+        return None
+    qty = p.get("qty", 1)
+    ctx.state["contract"] = {"symbol": c["symbol"], "type": side, "qty": qty}
+    return {"action": "buy", "symbol": c["symbol"], "qty": qty, "asset": "option",
+            "underlying": ctx.symbol, "option_type": side, "strike": c["strike"],
+            "expiry": c["expiry"], "price": c["ask"] or c["last"] or ctx.close}
+`},
+};
+const PLACEHOLDERS = ['action','symbol','qty','price','strategy','signal_id','exchange','asset','timeframe','bar_time','time','position','comment','param.secret',
+                      'legs','limit_price','price_type','strategy_type','expiry','reason'];
+const TEMPLATE = `{
+  "secret": "{{param.secret}}",
+  "strategy": "{{strategy}}",
+  "action": "{{action}}",
+  "symbol": "{{symbol}}",
+  "qty": {{qty}},
+  "price": {{price}},
+  "exchange": "{{exchange}}",
+  "asset": "{{asset}}",
+  "time": "{{bar_time}}",
+  "signal_id": "{{signal_id}}"
+}`;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TOKEN = ''; try { TOKEN = localStorage.getItem('psh_token') || ''; } catch(e) {}
+let META = null, LIST = [], CUR = null, editor = null, chart = null, cseries = null;
+
+// ---------- editor ----------
+function setupEditor(){
+  const ta = $('#codeFallback');
+  if (window.CodeMirror) {
+    const cm = CodeMirror.fromTextArea(ta, {mode:'python', lineNumbers:true, indentUnit:4, tabSize:4, indentWithTabs:false,
+      extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ', 'end'),
+                 'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-Enter': () => runTest('test'), 'Cmd-Enter': () => runTest('test')}});
+    editor = {get: () => cm.getValue(), set: v => { cm.setValue(v); cm.clearHistory(); }};
+  } else {
+    editor = {get: () => ta.value, set: v => { ta.value = v; }};
+  }
+}
+
+// ---------- api ----------
+async function api(path, method='GET', body){
+  const r = await fetch('api/' + path, {method, headers:{'Content-Type':'application/json','X-Admin-Token':TOKEN},
+                                         body: body === undefined ? undefined : JSON.stringify(body)});
+  if (r.status === 401) { askToken(); throw new Error('Admin token required'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || `HTTP ${r.status} ${r.statusText}`);
+  return j;
+}
+function askToken(){
+  const t = prompt('Admin token (ADMIN_TOKEN on the server):', TOKEN);
+  if (t !== null) { TOKEN = t.trim(); try { localStorage.setItem('psh_token', TOKEN); } catch(e) {} boot(); }
+}
+let toastT;
+function toast(msg, kind=''){
+  const el = $('#toast'); el.textContent = msg; el.className = 'toast ' + kind; el.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(() => el.style.display = 'none', kind === 'bad' ? 7000 : 3500);
+}
+async function busy(btn, fn){
+  btn.disabled = true; const t = btn.textContent; btn.textContent = '…' + t;
+  try { return await fn(); } catch(e) { toast(e.message, 'bad'); } finally { btn.disabled = false; btn.textContent = t; }
+}
+
+// ---------- form ----------
+function readForm(){
+  let params, headers;
+  try { params = JSON.parse($('#f_params').value || '{}'); } catch(e) { throw new Error('Params is not valid JSON'); }
+  try { headers = JSON.parse($('#f_headers').value || '{}'); } catch(e) { throw new Error('Headers is not valid JSON'); }
+  return {name: $('#f_name').value, source: $('#f_source').value, symbol: $('#f_symbol').value,
+          timeframe: $('#f_timeframe').value, lookback: +$('#f_lookback').value || 300,
+          enabled: $('#f_enabled').checked, code: editor.get(), params, headers,
+          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value};
+}
+function fillForm(s){
+  $('#f_name').value = s.name || ''; $('#f_source').value = s.source || 'binance_spot';
+  $('#f_symbol').value = s.symbol || ''; $('#f_timeframe').value = s.timeframe || '5m';
+  $('#f_lookback').value = s.lookback || 300; $('#f_enabled').checked = !!s.enabled;
+  $('#f_params').value = JSON.stringify(s.params || {}, null, 2);
+  $('#f_headers').value = JSON.stringify(s.headers || {}, null, 2);
+  $('#f_webhooks').value = s.webhooks || ''; $('#f_template').value = s.payload_template || '';
+  editor.set(s.code || '');
+  updateSymbolHint();
+}
+function updateSymbolHint(){
+  const src = (META?.sources || []).find(x => x.id === $('#f_source').value);
+  $('#f_symbol').placeholder = src ? src.example : '';
+}
+function renderStatus(){
+  const s = LIST.find(x => x.id === CUR);
+  const el = $('#liveStatus');
+  if (!s) { el.innerHTML = '<span>Not saved yet — save, then switch <b>Live</b> on to run on every candle close.</span>'; return; }
+  const st = stratState(s);
+  el.innerHTML = `<span class="pill ${st.k}"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span>${st.t}</span>
+    <span>#${s.id}</span><span>Last run <b>${esc(s.last_run ? fmtT(s.last_run) : '—')}</b></span>
+    <span>Last bar <b>${esc(s.last_bar_time ? barT(s.last_bar_time, s.source) : '—')}</b></span><span>Position <b>${esc(s.position)}</b></span>
+    <span>State <b>${esc(JSON.stringify(s.state)).slice(0,80)}</b></span>` +
+    (s.last_error ? `<span class="err">⚠ ${esc(s.last_error)}</span>` : '');
+  $('#delBtn').disabled = $('#resetBtn').disabled = $('#runBtn').disabled = false;
+}
+
+// ---------- play / stop with confirmation ----------
+const ICON_PLAY = '<svg viewBox="0 0 12 12"><path d="M2.5 1.2v9.6L10.5 6z"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 12 12"><rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 12 12"><rect x="2" y="1.6" width="2.9" height="8.8" rx=".8"/><rect x="7.1" y="1.6" width="2.9" height="8.8" rx=".8"/></svg>';
+function ctlButtons(s){
+  const st = s.status || (s.enabled ? 'live' : 'stopped'), n = esc(s.name);
+  const btn = (act, cls, icon, title) => `<button class="pbtn ${cls}" data-act="${act}" data-id="${s.id}" title="${title}" aria-label="${title} ${n}">${icon}</button>`;
+  if (st === 'live') return btn('paused', 'pause', ICON_PAUSE, 'Pause') + btn('stopped', 'stop', ICON_STOP, 'Stop & close all');
+  if (st === 'paused') return btn('live', 'play', ICON_PLAY, 'Resume') + btn('stopped', 'stop', ICON_STOP, 'Stop & close all');
+  return btn('live', 'play', ICON_PLAY, 'Start') + (hasPos(s) ? btn('stopped', 'stop', ICON_STOP, 'Close all positions') : '');
+}
+function confirmDialog({kind, title, html, okText}){
+  return new Promise(resolve => {
+    const bg = $('#modalBg');
+    const icon = kind === 'play' ? ICON_PLAY : kind === 'pause' ? ICON_PAUSE : ICON_STOP;
+    const okCls = kind === 'play' ? 'go' : kind === 'pause' ? 'hold' : 'halt';
+    bg.innerHTML = `<div class="modal ${kind}" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+      <div class="mh"><span class="ic">${icon}</span><span id="mTitle">${esc(title)}</span></div>
+      <div class="mb">${html}</div>
+      <div class="mf"><button class="btn" data-r="0">Cancel</button><button class="btn ${okCls}" data-r="1">${esc(okText)}</button></div></div>`;
+    bg.hidden = false;
+    const done = r => { bg.hidden = true; bg.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(r); };
+    const onKey = e => { if (e.key === 'Escape') done(false); };
+    document.addEventListener('keydown', onKey);
+    bg.onclick = e => { if (e.target === bg) done(false); const b = e.target.closest('[data-r]'); if (b) done(b.dataset.r === '1'); };
+    bg.querySelector('[data-r="1"]').focus();
+  });
+}
+const hasPos = s => Math.abs(+s.position || 0) > 1e-12 || !!(s.state && (s.state.spread || s.state.contract));
+const hookList = s => (s.webhooks || '').split(/[\n,]+/).map(x => x.trim()).filter(x => /^https?:\/\//.test(x));
+function usMarketOpen(){
+  const ny = new Date(new Date().toLocaleString('en-US', {timeZone:'America/New_York'}));
+  const hm = ny.getHours() * 60 + ny.getMinutes(), wd = ny.getDay();
+  return wd >= 1 && wd <= 5 && hm >= 570 && hm < 960;
+}
+// what Stop will send, in plain words
+function closePreview(s){
+  const st = s.state || {}, out = [];
+  if (st.spread) {
+    const sp = st.spread;
+    out.push(`Close ${esc(String(sp.name || 'spread').replaceAll('_', ' '))} × ${esc(sp.qty || 1)} — ${(sp.legs || []).length} legs, exp ${esc(sp.expiry || '?')}`);
+  }
+  if (st.contract && st.contract.symbol) out.push(`Close option ${esc(st.contract.symbol)} × ${esc(st.contract.qty || 1)}`);
+  if (!out.length && Math.abs(+s.position || 0) > 1e-12)
+    out.push(`Close ${+s.position > 0 ? 'long' : 'short'} ${esc(Math.abs(+s.position))} ${esc(s.symbol)}`);
+  return out;
+}
+async function setStatus(id, want, btn){
+  const s = LIST.find(x => x.id === id); if (!s) return;
+  const cur = s.status || (s.enabled ? 'live' : 'stopped');
+  if (cur === want && !(want === 'stopped' && hasPos(s))) return;   // stopped + open position = retry close
+  const hooks = hookList(s);
+  const unsaved = id === CUR && (() => { try { const f = readForm();
+    return f.code !== s.code || JSON.stringify(f.params) !== JSON.stringify(s.params) || f.symbol !== s.symbol ||
+           f.timeframe !== s.timeframe || f.source !== s.source || f.webhooks !== s.webhooks; } catch(e) { return true; } })();
+  const hookTxt = hooks.length ? `<b>${hooks.length} webhook${hooks.length > 1 ? 's' : ''}</b> (${esc(hooks.map(shortUrl).join(', '))})` : '<b>no webhook</b>';
+  let dlg;
+  if (want === 'live' && cur === 'stopped') dlg = {kind:'play', title:`Start "${s.name}"?`, okText:'Start', html:
+      `<p>It will run on every <b>${esc(s.timeframe)}</b> candle close for <b>${esc(s.symbol)}</b> and send orders to ${hookTxt}.</p>` +
+      (hooks.length ? '' : '<p class="warn">⚠ No webhook URL is saved — orders will be recorded but not sent anywhere.</p>') +
+      (unsaved ? '<p class="warn">⚠ You have unsaved edits. The <b>saved</b> version will run — press Save first to use your changes.</p>' : '')};
+  else if (want === 'live') dlg = {kind:'play', title:`Resume "${s.name}"?`, okText:'Resume', html:
+      `<p>New trades will be opened again whenever the strategy signals.</p>` +
+      (unsaved ? '<p class="warn">⚠ You have unsaved edits — the saved version keeps running.</p>' : '')};
+  else if (want === 'paused') dlg = {kind:'pause', title:`Pause "${s.name}"?`, okText:'Pause', html:
+      `<p><b>No new trades</b> will be opened while paused. Entry signals are logged as <i>skipped</i>.</p>
+       <p>Open positions are <b>still managed</b>: exits (take profit, stop loss, time exit, closing signals) keep going out, so nothing is left unattended.</p>
+       <p>Use <b>Resume</b> to trade again, or <b>Stop</b> to close everything.</p>`};
+  else {
+    const items = closePreview(s);
+    const us = US_SOURCES.includes(s.source) || (s.state && (s.state.spread || s.state.contract));
+    dlg = {kind:'stop', title:`Stop "${s.name}" and close all positions?`, okText: items.length ? 'Stop & close all' : 'Stop', html:
+      (items.length
+        ? `<p>These close orders will be sent <b>now</b> to ${hookTxt}:</p><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul>`
+        : `<p>There are no open positions — the strategy will simply stop.</p>`) +
+      `<p>The strategy then stops and its position and state are reset.</p>` +
+      (items.length && !hooks.length ? '<p class="warn">⚠ No webhook URL is saved — the close orders cannot reach your broker. Close the position there yourself.</p>' : '') +
+      (items.length && us && !usMarketOpen() ? '<p class="warn">⚠ The US market is closed right now — your broker may reject or queue these orders.</p>' : '')};
+  }
+  if (!await confirmDialog(dlg)) return;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api(`strategies/${id}/status`, 'POST', {status: want});
+    await loadList();
+    if (id === CUR) $('#f_enabled').checked = want !== 'stopped';
+    loadHistory().catch(() => {});
+    if (want === 'stopped') {
+      const st = r.stop || {}, closed = st.closed || [];
+      const bad = closed.filter(c => c.status !== 'sent');
+      if (st.ok === false && st.error) toast(st.error, 'bad');
+      else if (bad.length) toast(`Stopped, but ${bad.length} close order(s) were not delivered — check Order records`, 'bad');
+      else toast(closed.length ? `■ Stopped — ${closed.length} close order(s) sent` : `■ "${s.name}" stopped`, 'good');
+    } else toast(want === 'paused' ? `⏸ "${s.name}" paused — exits only` : `▶ "${s.name}" is live`, 'good');
+  } catch(err) { toast(err.message, 'bad'); if (btn) btn.disabled = false; }
+}
+
+// ---------- list ----------
+async function loadList(){
+  LIST = await api('strategies');
+  const el = $('#slist');
+  if (!LIST.length) { el.innerHTML = '<div class="empty">Nothing saved yet.</div>'; renderStatus(); return; }
+  el.innerHTML = LIST.map(s => {
+    const st = stratState(s);
+    return `<div class="sitem ${s.id === CUR ? 'active' : ''}" data-id="${s.id}" title="${esc(s.last_error || st.t)}">
+      <div class="nm"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span>${esc(s.name)}</div>
+      <div class="sub">${esc(s.symbol)} · ${esc(s.timeframe)} · ${esc((META.sources.find(x => x.id === s.source) || {}).label || s.source)}</div>
+      <div class="sub"><span class="st-${st.k}">${st.t}</span> · pos ${esc(s.position)}</div>
+      <div class="pctl">${ctlButtons(s)}</div></div>`;
+  }).join('');
+  el.querySelectorAll('.sitem').forEach(n => n.onclick = e => { if (!e.target.closest('.pbtn')) select(+n.dataset.id); });
+  el.querySelectorAll('.pbtn').forEach(b => b.onclick = e => { e.stopPropagation(); setStatus(+b.dataset.id, b.dataset.act, b); });
+  renderStatus();
+}
+function select(id){
+  const s = LIST.find(x => x.id === id); if (!s) return;
+  CUR = id; fillForm(s); syncBuilderFromStrategy(s); loadList(); loadHistory();
+}
+function newDraft(ex){
+  CUR = null; BCFG = null; lastGenerated = ''; renderBuilder();
+  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:''} :
+    {name:'', source:'binance_spot', symbol:'BTCUSDT', timeframe:'5m', params:{qty:1},
+     code:'def on_bar(df, ctx):\n    # return "buy", "sell", a dict, a list of dicts, or None\n    return None\n'});
+  loadList(); loadHistory();
+}
+
+// ---------- actions ----------
+async function save(){
+  const b = readForm();
+  const s = CUR ? await api('strategies/' + CUR, 'PUT', b) : await api('strategies', 'POST', b);
+  CUR = s.id; await loadList(); toast('Saved' + (s.enabled ? ' — live' : ''), 'good');
+  return s;
+}
+async function runTest(mode){
+  const b = {...readForm(), mode, id: CUR};
+  $('#outMsg').className = 'out-msg'; $('#outMsg').textContent = mode === 'replay' ? 'Replaying history…' : 'Running on the latest closed bar…';
+  const r = await api('test', 'POST', b);
+  showResult(r, mode);
+}
+function showResult(r, mode){
+  const m = $('#outMsg');
+  const n = (r.signals || []).length;
+  if (!r.ok) { m.className = 'out-msg bad'; m.textContent = '✗ ' + r.error; showTab('logs'); }
+  else if (r.skipped) { m.className = 'out-msg'; m.textContent = `Bar ${barT(r.bar_time)} was already processed — waiting for the next candle close.`; }
+  else {
+    m.className = 'out-msg ok';
+    m.textContent = mode === 'replay'
+      ? `✓ Replayed ${r.stats.bars} bars — ${r.stats.signals} signal(s). Nothing was sent.`
+      : mode === 'live'
+        ? `✓ Live run on bar ${barT(r.bar_time)} (close ${fmtN(r.close)}) — ${n} signal(s) sent.`
+        : `✓ Bar ${barT(r.bar_time)} close ${fmtN(r.close)} — ${n ? n + ' signal(s)' : 'no signal'} (test, nothing sent).`;
+  }
+  const st = $('#stats');
+  st.innerHTML = r.stats ? [
+      ['Bars', r.stats.bars], ['Signals', r.stats.signals],
+      ['Rough P&L / unit', fmtN(r.stats.rough_pnl)], ['Ending position', r.stats.open_position]]
+    .map(([k, v]) => `<div class="stat"><span>${k}</span>${esc(v)}</div>`).join('') : '';
+  if (r.bars) drawChart(r.bars, r.markers || []);
+  const sigs = mode === 'live' ? (r.deliveries || []).map(d => ({...d.signal, payload: d.payload, deliveries: d.deliveries})) : (r.signals || []);
+  $('#sigList').innerHTML = sigs.length ? sigs.slice().reverse().map(sigCard).join('') : '<div class="empty">No signals on this run.</div>';
+  $('#logs').textContent = [r.logs ? '— strategy output —\n' + r.logs : '', r.error ? '— error —\n' + r.error : '',
+                            r.trace ? '— traceback —\n' + r.trace : '', r.stderr ? '— stderr —\n' + r.stderr : '']
+                            .filter(Boolean).join('\n\n') || '(no output — use print() in your strategy)';
+  if (r.ok && n && mode !== 'replay') showTab('signals');
+}
+function sigCard(s){
+  const a = (s.action || '').toLowerCase();
+  const cls = /buy|long|open/.test(a) ? 'buy' : /sell|short/.test(a) ? 'sell' : 'close';
+  const extra = Object.fromEntries(Object.entries(s).filter(([k]) => !['action','symbol','qty','price','payload','deliveries','bar_time','position_after','legs'].includes(k) && s[k] !== null));
+  const legs = (s.legs || []).length ? `<div class="legs" style="margin-bottom:6px"><div class="lrow">` + s.legs.map(l =>
+    `<span class="leg ${l.side === 'buy' ? 'b' : 's'}">${esc(l.side.toUpperCase())} ${esc(l.ratio_qty || 1)}× ${esc(l.type || '')} ${esc(l.strike ?? '')}${l.mid != null ? ' @' + esc(fmtN(l.mid)) : ''}</span>`).join('') +
+    `<span style="color:var(--dim)">${esc(s.expiry || '')}</span></div></div>` : '';
+  const dl = (s.deliveries || []).map(d => `<span class="chip ${d.ok ? 'ok' : 'bad'}">${esc(d.status ?? 'ERR')} ${esc(shortUrl(d.url))}</span>`).join(' ');
+  return `<div class="sig"><div class="row"><span class="badge ${cls}">${esc(a)}</span><b>${esc(s.symbol)}</b>
+    <span>qty ${esc(s.qty)}</span><span>@ ${esc(fmtN(s.price))}</span>${s.bar_time ? `<span style="color:var(--muted)">${esc(fmtT(s.bar_time))}</span>` : ''}
+    <span style="color:var(--muted)">pos → ${esc(s.position_after ?? '')}</span>${dl}</div>
+    ${legs}${Object.keys(extra).length ? `<div class="row" style="color:var(--muted)">${esc(JSON.stringify(extra))}</div>` : ''}
+    ${s.payload ? `<pre>${esc(prettyBody(s.payload))}</pre>` : ''}</div>`;
+}
+const prettyBody = b => { try { return JSON.stringify(JSON.parse(b), null, 2); } catch(e) { return b; } };
+const shortUrl = u => { try { const x = new URL(u); return x.host + x.pathname; } catch(e) { return u || 'no URL'; } };
+// ---- all times are shown in Malaysia time (MYT, UTC+8); stock bars also show New York time ----
+const TZ = 'Asia/Kuala_Lumpur', TZ_LABEL = 'MYT';
+const _fMY = new Intl.DateTimeFormat('en-GB', {timeZone:TZ, day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true});
+const _fMYshort = new Intl.DateTimeFormat('en-GB', {timeZone:TZ, hour:'numeric', minute:'2-digit', hour12:true});
+const _fMYday = new Intl.DateTimeFormat('en-GB', {timeZone:TZ, day:'numeric', month:'short'});
+const _fMYhm = new Intl.DateTimeFormat('en-GB', {timeZone:TZ, hour:'2-digit', minute:'2-digit', hour12:false});
+const _fNY = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', weekday:'short', hour:'numeric', minute:'2-digit', hour12:true});
+const ampm = s => s.replace(/\s?(am|pm)\b/gi, m => ' ' + m.trim().toUpperCase());
+const fmtT = t => t ? ampm(_fMY.format(new Date(t))) + ' ' + TZ_LABEL : '';
+const fmtNY = t => t ? _fNY.format(new Date(t)) + ' New York' : '';
+const US_SOURCES = ['alpaca_stock', 'alpaca_option'];
+// bar time in MYT, plus New York time for US stock/option bars (they follow US market hours)
+const barT = (t, source) => !t ? '' : fmtT(t) + (US_SOURCES.includes(source || $('#f_source').value) ? ` (${fmtNY(t)})` : '');
+function stratState(s){
+  const st = s.status || (s.enabled ? 'live' : 'stopped');
+  if (st === 'stopped') return hasPos(s) && s.last_error ? {k:'error', t:'CLOSE FAILED'} : {k:'stopped', t: hasPos(s) ? 'STOPPED · OPEN POSITION' : 'STOPPED'};
+  if (s.last_error) return {k:'error', t: st === 'paused' ? 'PAUSED · ERROR' : 'ERROR'};
+  if (st === 'paused') return {k:'paused', t:'PAUSED'};
+  return {k:'live', t: s.running ? 'RUNNING' : 'LIVE'};
+}
+function tickClock(){
+  const now = new Date();
+  const ny = new Date(now.toLocaleString('en-US', {timeZone:'America/New_York'}));
+  const hm = ny.getHours() * 60 + ny.getMinutes(), wd = ny.getDay();
+  const open = wd >= 1 && wd <= 5 && hm >= 570 && hm < 960;
+  $('#clock').innerHTML = `${ampm(_fMYshort.format(now))} MYT · ${_fNY.format(now)} NY · <span style="color:${open ? 'var(--up)' : 'var(--muted)'}">US market ${open ? 'open' : 'closed'}</span>`;
+}
+const fmtN = v => v === null || v === undefined || v === '' ? '' : (typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(2) : +v.toPrecision(6)) : v);
+
+function drawChart(bars, markers){
+  const el = $('#chart');
+  if (!window.LightweightCharts) { el.innerHTML = '<div class="empty">Chart library failed to load.</div>'; return; }
+  if (!chart) {
+    chart = LightweightCharts.createChart(el, {height: 340, layout:{background:{color:'transparent'}, textColor:'#7f8b99', fontFamily:'IBM Plex Mono'},
+      localization:{timeFormatter: t => fmtT(t * 1000)},
+      grid:{vertLines:{color:'#1c232c'}, horzLines:{color:'#1c232c'}}, rightPriceScale:{borderColor:'#252d38'},
+      timeScale:{borderColor:'#252d38', timeVisible:true, secondsVisible:false,
+                 tickMarkFormatter:(t, type) => type <= 2 ? _fMYday.format(new Date(t * 1000)) : _fMYhm.format(new Date(t * 1000))},
+      crosshair:{mode:0}});
+    cseries = chart.addCandlestickSeries({upColor:'#2fbf86', downColor:'#ef5a5a', borderVisible:false, wickUpColor:'#2fbf86', wickDownColor:'#ef5a5a'});
+    new ResizeObserver(() => chart.applyOptions({width: el.clientWidth})).observe(el);
+  }
+  cseries.setData(bars.map(b => ({time:b[0], open:b[1], high:b[2], low:b[3], close:b[4]})));
+  const mk = markers.map(m => {
+    const a = m.action; const up = /buy|long|open/.test(a), dn = /sell|short/.test(a);
+    return {time:m.time, position: up ? 'belowBar' : 'aboveBar', color: up ? '#2fbf86' : dn ? '#ef5a5a' : '#5aa7ef',
+            shape: up ? 'arrowUp' : dn ? 'arrowDown' : 'circle', text: m.text};
+  }).sort((a, b) => a.time - b.time);
+  cseries.setMarkers(mk);
+  chart.timeScale().fitContent();
+}
+function showTab(t){
+  document.querySelectorAll('#outTabs .tab').forEach(x => x.classList.toggle('active', x.dataset.t === t));
+  ['chart', 'signals', 'logs'].forEach(p => $('#pane-' + p).hidden = p !== t);
+  if (t === 'chart' && chart) chart.applyOptions({width: $('#chart').clientWidth});
+}
+
+let ORDERS = [], OSCOPE = 'cur';
+const OPEN_DET = new Set();
+const ORIGIN = {auto:'auto', manual:'manual run', stop:'stop', delete:'delete'};
+async function loadHistory(){
+  const all = OSCOPE === 'all';
+  if (!all && !CUR) { ORDERS = []; renderOrders(); return; }
+  ORDERS = await api('signals?limit=1000' + (all ? '' : '&strategy_id=' + CUR));
+  renderOrders();
+}
+function filteredOrders(){
+  const st = $('#oStatus').value, k = $('#oKind').value;
+  return ORDERS.filter(r => (!st || r.status === st) && (!k || r.kind === k));
+}
+const pnlTxt = v => v == null ? '' : `<span class="pnl ${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${(+v).toFixed(2)}</span>`;
+function renderOrders(){
+  const rows = filteredOrders(), all = ORDERS;
+  const sent = all.filter(r => r.status === 'sent' || r.status === 'failed' || r.status === 'no_webhook');
+  const pnl = all.reduce((t, r) => t + (r.pnl || 0), 0), closes = all.filter(r => r.pnl != null);
+  const wins = closes.filter(r => r.pnl > 0).length;
+  $('#oStats').innerHTML = [
+    ['Orders', sent.length], ['Entries', all.filter(r => r.kind === 'entry' && r.status !== 'skipped').length],
+    ['Exits', all.filter(r => (r.kind === 'exit' || r.kind === 'reverse') && r.status !== 'skipped').length],
+    ['Realized P&L', pnlTxt(pnl) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
+    ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]
+    .map(([k, v]) => `<div class="stat"><span>${k}</span>${v}</div>`).join('');
+  if (!rows.length) {
+    $('#hist').innerHTML = `<tr><td colspan="11" class="empty">${!CUR && OSCOPE === 'cur' ? 'Save a strategy to see its orders.' : 'No orders yet.'}</td></tr>`;
+    return;
+  }
+  $('#hist').innerHTML = rows.slice(0, 300).map(r => {
+    const act = r.action || '', cls = /buy|long|open/.test(act) ? 'buy' : /sell|short/.test(act) ? 'sell' : 'close';
+    const legs = (r.legs || []).map(l => `<span class="leg ${l.side === 'buy' ? 'b' : 's'}">${esc((l.side || '').toUpperCase())} ${esc(l.ratio_qty || 1)}× ${esc(l.type || '')} ${esc(l.strike ?? '')}</span>`).join('');
+    const dl = (r.deliveries || []).map(d => `<div class="mono" style="font-size:12px">${d.ok ? '✓' : '✗'} ${esc(d.status ?? 'ERR')} ${esc(d.url)}<br><span style="color:var(--muted)">${esc((d.response || '').slice(0, 300))}</span></div>`).join('');
+    const pos = r.position_before != null ? `${fmtN(r.position_before)} → ${fmtN(r.position_after)}` : '';
+    return `<tr class="orow" data-id="${r.id}"><td class="mono">${esc(fmtT(r.created_at))}</td><td>${esc(r.strategy_name)}</td>
+      <td>${r.kind ? `<span class="kind ${esc(r.kind)}">${esc(r.kind.toUpperCase())}</span>` : ''}</td>
+      <td><span class="badge ${cls}">${esc(act)}</span></td>
+      <td class="mono">${esc(r.symbol)}${r.legs ? ` <span style="color:var(--dim)">(${r.legs.length} legs)</span>` : ''}</td>
+      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td><td class="mono">${pnlTxt(r.pnl)}</td>
+      <td class="mono">${esc(pos)}</td><td><span class="ost ${esc(r.status || '')}">${esc((r.status || '').replace('_', ' ').toUpperCase())}</span></td>
+      <td style="color:var(--muted);font-size:12px">${esc(ORIGIN[r.origin] || r.origin || '')}</td></tr>
+      <tr class="odet" data-for="${r.id}" ${OPEN_DET.has(String(r.id)) ? '' : 'hidden'}><td colspan="11"><div class="grid2">
+        <div>${r.reason ? `<p style="margin:0 0 6px"><b>Reason:</b> ${esc(r.reason)}</p>` : ''}
+          ${legs ? `<div class="legs" style="margin-bottom:6px"><div class="lrow">${legs}</div></div>` : ''}
+          <p style="margin:0 0 6px;color:var(--muted);font-size:12px">Bar ${esc(barT(r.bar_time, r.asset === 'stock' || r.asset === 'option' ? 'alpaca_stock' : 'x'))} · order ${esc(r.order_type || '')} · #${r.id}</p>
+          ${dl || '<p style="color:var(--muted)">Not sent to any webhook.</p>'}</div>
+        <div><pre>${esc(prettyBody(r.payload))}</pre></div></div></td></tr>`;
+  }).join('');
+  $('#hist').querySelectorAll('tr.orow').forEach(tr => tr.onclick = () => {
+    const d = $('#hist').querySelector(`tr.odet[data-for="${tr.dataset.id}"]`); d.hidden = !d.hidden;
+    d.hidden ? OPEN_DET.delete(tr.dataset.id) : OPEN_DET.add(tr.dataset.id);
+  });
+}
+function exportOrdersCsv(){
+  const rows = filteredOrders();
+  if (!rows.length) { toast('No orders to export'); return; }
+  const cols = ['time_myt','strategy','type','action','symbol','qty','price','pnl','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
+  const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.strategy_name, r.kind, r.action, r.symbol, r.qty, r.price, r.pnl,
+    r.position_before, r.position_after, r.status, r.origin, r.reason, r.order_type,
+    (r.legs || []).map(l => `${l.side} ${l.ratio_qty || 1}x ${l.symbol}`).join(' | '), r.bar_time,
+    (r.deliveries || []).map(d => d.status ?? 'ERR').join(' | '), r.payload].map(q).join(',')));
+  const blob = new Blob(['﻿' + lines.join('\n')], {type:'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `order-records-${OSCOPE === 'all' ? 'all' : (LIST.find(x => x.id === CUR) || {}).name || 'strategy'}-${new Date().toISOString().slice(0, 10)}.csv`.replace(/[^\w.\-]+/g, '_');
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+const DEFAULT_META = {
+  sources: [
+    {id:'binance_spot', label:'Binance Spot', example:'BTCUSDT'},
+    {id:'binance_futures', label:'Binance USDT-M Futures', example:'BTCUSDT'},
+    {id:'alpaca_stock', label:'Alpaca Stock', example:'QQQ'},
+    {id:'alpaca_crypto', label:'Alpaca Crypto', example:'BTC/USD'},
+    {id:'alpaca_option', label:'Alpaca Option contract', example:'QQQ261218C00600000'},
+    {id:'demo', label:'Demo (random data)', example:'DEMO'}],
+  timeframes: ['1m','3m','5m','15m','30m','1h','2h','4h','1d']};
+function fillSelects(m){
+  const keepS = $('#f_source').value, keepT = $('#f_timeframe').value;
+  $('#f_source').innerHTML = m.sources.map(s => `<option value="${s.id}">${esc(s.label)}</option>`).join('');
+  $('#f_timeframe').innerHTML = m.timeframes.map(t => `<option>${t}</option>`).join('');
+  if (keepS) $('#f_source').value = keepS;
+  if (keepT) $('#f_timeframe').value = keepT;
+}
+function serverDown(msg){
+  $('#hdrChips').innerHTML = `<span class="chip bad">server ✗</span>`;
+  const m = $('#outMsg'); m.className = 'out-msg bad';
+  m.innerHTML = esc(msg);
+  toast(msg, 'bad');
+}
+async function boot(){
+  if (!$('#f_source').options.length) fillSelects(DEFAULT_META);
+  if (location.protocol === 'file:') {
+    serverDown('This page was opened as a file. Start the server (python app.py) and open http://127.0.0.1:8090/ instead.');
+    return;
+  }
+  try { META = await api('meta'); }
+  catch(e) {
+    const why = /Admin token/.test(e.message) ? 'Wrong or missing admin token — click 🔑 and enter the ADMIN_TOKEN from your .env.'
+              : /404|Not found/i.test(e.message) ? `The API wasn't found at ${location.pathname}api/ — open the page through the app (http://127.0.0.1:8090/) or check the nginx proxy_pass path.`
+              : /Failed to fetch|NetworkError|Load failed/.test(e.message) ? `Can't reach the server at ${location.origin}${location.pathname}api/ — is python app.py running?`
+              : `Server error: ${e.message} (check the terminal running app.py)`;
+    serverDown(why);
+    META = null; return;
+  }
+  fillSelects(META);
+  $('#hdrChips').innerHTML = [
+    `<span class="chip ${META.scheduler ? 'ok' : 'warn'}">scheduler ${META.scheduler ? 'on' : 'off'}</span>`,
+    `<span class="chip ${META.alpaca_keys ? 'ok' : 'warn'}">alpaca ${META.alpaca_keys ? 'keys ✓' : 'no keys'}</span>`,
+    `<span class="chip ${META.auth ? 'ok' : 'bad'}">${META.auth ? 'token ✓' : 'no ADMIN_TOKEN'}</span>`].join('');
+  await loadList();
+  if (CUR) select(CUR); else if (LIST.length) select(LIST[0].id); else newDraft(EXAMPLES.demo);
+}
+
+// BUILDER-START ---------- option strategy builder: definitions + code generator ----------
+const OPT_TYPES = {
+  long_spread: {label:'Long spread (debit)', neutral:false, trigger:'ema_cross',
+    defaults:{long_offset:0, width:2, take_profit_pct:50, stop_loss_pct:50, exit_on_opposite:true},
+    desc:'Bullish signal → bull call spread (buy call, sell a higher call). Bearish signal → bear put spread (buy put, sell a lower put). You pay a debit; max loss is the debit, max gain is width − debit.',
+    legs:`def legs(direction, p):
+    k, w = p["long_offset"], p["width"]
+    if direction == "bull":   # bull call spread: buy the lower call, sell the higher call
+        return [{"type": "call", "side": "buy",  "offset": k},
+                {"type": "call", "side": "sell", "offset": k + w}]
+    # bear put spread: buy the higher put, sell the lower put
+    return [{"type": "put", "side": "buy",  "offset": -k},
+            {"type": "put", "side": "sell", "offset": -(k + w)}]`},
+  short_spread: {label:'Short spread (credit)', neutral:false, trigger:'supertrend',
+    defaults:{short_offset:2, width:2, take_profit_pct:50, stop_loss_pct:100, exit_on_opposite:true},
+    desc:'Bullish signal → bull put spread (sell an OTM put, buy a lower put). Bearish signal → bear call spread (sell an OTM call, buy a higher call). You collect a credit; max gain is the credit, max loss is width − credit.',
+    legs:`def legs(direction, p):
+    s, w = p["short_offset"], p["width"]
+    if direction == "bull":   # bull put spread: sell an OTM put, buy a lower put
+        return [{"type": "put", "side": "sell", "offset": -s},
+                {"type": "put", "side": "buy",  "offset": -(s + w)}]
+    # bear call spread: sell an OTM call, buy a higher call
+    return [{"type": "call", "side": "sell", "offset": s},
+            {"type": "call", "side": "buy",  "offset": s + w}]`},
+  iron_condor: {label:'Iron condor', neutral:true, trigger:'rsi_range',
+    defaults:{short_offset:3, wing_width:2, take_profit_pct:50, stop_loss_pct:100},
+    desc:'Neutral: sell an OTM put spread and an OTM call spread at the same time. You collect a credit and profit if the underlying stays between the short strikes.',
+    legs:`def legs(direction, p):
+    s, w = p["short_offset"], p["wing_width"]
+    return [{"type": "put",  "side": "buy",  "offset": -(s + w)},   # long put wing
+            {"type": "put",  "side": "sell", "offset": -s},         # short put
+            {"type": "call", "side": "sell", "offset": s},          # short call
+            {"type": "call", "side": "buy",  "offset": s + w}]      # long call wing`},
+  iron_butterfly: {label:'Iron butterfly', neutral:true, trigger:'time_neutral',
+    defaults:{wing_width:3, take_profit_pct:25, stop_loss_pct:50},
+    desc:'Neutral: sell the at-the-money call and put, buy wings further out. Bigger credit than a condor, profits most if the underlying pins near the short strike.',
+    legs:`def legs(direction, p):
+    w = p["wing_width"]
+    return [{"type": "put",  "side": "buy",  "offset": -w},   # long put wing
+            {"type": "put",  "side": "sell", "offset": 0},    # short ATM put
+            {"type": "call", "side": "sell", "offset": 0},    # short ATM call
+            {"type": "call", "side": "buy",  "offset": w}]    # long call wing`},
+};
+const TRIGGERS = {
+  ema_cross: {label:'EMA cross', dir:true, params:{fast:9, slow:21}, desc:'Bull when the fast EMA crosses above the slow EMA, bear on the cross below.',
+    code:`    fast, slow = ema(df.close, p["fast"]), ema(df.close, p["slow"])
+    if crossover(fast, slow):
+        return "bull"
+    if crossunder(fast, slow):
+        return "bear"
+    return None`},
+  supertrend: {label:'Supertrend flip', dir:true, params:{st_length:10, st_mult:3}, desc:'Bull when Supertrend turns up, bear when it turns down.',
+    code:`    d = supertrend(df, p["st_length"], p["st_mult"]).direction
+    if d.iloc[-2] == -1 and d.iloc[-1] == 1:
+        return "bull"
+    if d.iloc[-2] == 1 and d.iloc[-1] == -1:
+        return "bear"
+    return None`},
+  rsi: {label:'RSI reversal', dir:true, params:{rsi_length:14, rsi_low:30, rsi_high:70}, desc:'Bull when RSI climbs back above the oversold line, bear when it drops back below the overbought line.',
+    code:`    r = rsi(df.close, p["rsi_length"])
+    if crossover(r, p["rsi_low"]):
+        return "bull"      # bounce out of oversold
+    if crossunder(r, p["rsi_high"]):
+        return "bear"      # roll over from overbought
+    return None`},
+  orb: {label:'Opening range breakout', dir:true, params:{orb_end:'09:45'}, desc:'Opening range = 09:30 to the end time. Bull on the first close above its high, bear on the first close below its low.',
+    code:`    et = to_et(df)
+    today = et[et.index.date == ctx.now_et.date()]
+    opening = today.between_time("09:30", p["orb_end"], inclusive="left")
+    if opening.empty or ctx.now_et.strftime("%H:%M") <= p["orb_end"]:
+        return None
+    hi, lo = opening.high.max(), opening.low.min()
+    c = df.close
+    if c.iloc[-1] > hi >= c.iloc[-2]:
+        return "bull"
+    if c.iloc[-1] < lo <= c.iloc[-2]:
+        return "bear"
+    return None`},
+  time_dir: {label:'Time of day (fixed bias)', dir:true, params:{entry_at:'10:00', bias:'bull'}, desc:'every day at a set time, in the direction you choose.',
+    code:`    if ctx.now_et.strftime("%H:%M") >= p["entry_at"]:
+        return p["bias"]
+    return None`},
+  rsi_range: {label:'RSI in a neutral range', dir:false, params:{rsi_length:14, rsi_low:40, rsi_high:60}, desc:'RSI sits between the two levels (no strong trend).',
+    code:`    r = rsi(df.close, p["rsi_length"])
+    if p["rsi_low"] <= r.iloc[-1] <= p["rsi_high"]:
+        return "neutral"
+    return None`},
+  bb_squeeze: {label:'Bollinger squeeze', dir:false, params:{bb_length:20, bb_max_width_pct:1.0}, desc:'Bollinger Band width (as % of price) is below the threshold — a quiet, range-bound market.',
+    code:`    bb = bbands(df.close, p["bb_length"], 2)
+    width_pct = (bb.upper.iloc[-1] - bb.lower.iloc[-1]) / bb.mid.iloc[-1] * 100
+    print(f"BB width {width_pct:.2f}%")
+    if width_pct <= p["bb_max_width_pct"]:
+        return "neutral"
+    return None`},
+  time_neutral: {label:'Time of day', dir:false, params:{entry_at:'10:00'}, desc:'every day at a set time.',
+    code:`    if ctx.now_et.strftime("%H:%M") >= p["entry_at"]:
+        return "neutral"
+    return None`},
+};
+const COMMON_PARAMS = {dte:0, qty:1, exit_time:'15:45', exit_days_before:0, entry_start:'09:45', entry_end:'14:30', one_trade_per_day:true};
+const FIELD_META = {
+  dte:{label:'Days to expiry (DTE)', g:'leg', min:0}, qty:{label:'Contracts', g:'leg', min:1},
+  long_offset:{label:'Long strike (steps from ATM)', g:'leg', min:0}, width:{label:'Spread width (strikes)', g:'leg', min:1},
+  short_offset:{label:'Short strike (steps OTM)', g:'leg', min:0}, wing_width:{label:'Wing width (strikes)', g:'leg', min:1},
+  fast:{label:'Fast EMA', g:'trig', min:1}, slow:{label:'Slow EMA', g:'trig', min:2},
+  st_length:{label:'Supertrend ATR length', g:'trig', min:1}, st_mult:{label:'Supertrend multiplier', g:'trig', step:0.1, min:0.1},
+  rsi_length:{label:'RSI length', g:'trig', min:2}, rsi_low:{label:'RSI low', g:'trig', min:0}, rsi_high:{label:'RSI high', g:'trig', min:0},
+  orb_end:{label:'Opening range ends', g:'trig', type:'time'}, entry_at:{label:'Enter at', g:'trig', type:'time'},
+  bias:{label:'Direction', g:'trig', type:'select', options:{bull:'Bullish', bear:'Bearish'}},
+  bb_length:{label:'BB length', g:'trig', min:2}, bb_max_width_pct:{label:'Max BB width %', g:'trig', step:0.1, min:0},
+  take_profit_pct:{label:'Take profit %', g:'exit', min:0}, stop_loss_pct:{label:'Stop loss %', g:'exit', min:0},
+  exit_time:{label:'Close by', g:'exit', type:'time'}, exit_days_before:{label:'Close N days before expiry', g:'exit', min:0},
+  entry_start:{label:'Entries from', g:'exit', type:'time'}, entry_end:{label:'Entries until', g:'exit', type:'time'},
+  one_trade_per_day:{label:'Max 1 entry per day', g:'exit', type:'check'}, exit_on_opposite:{label:'Exit on opposite signal', g:'exit', type:'check'},
+};
+const BUILDER_MARK = '# Generated by the Option strategy builder';
+
+function triggersFor(type){ return Object.keys(TRIGGERS).filter(k => TRIGGERS[k].dir === !OPT_TYPES[type].neutral); }
+
+function builderDefaults(type, trigger){
+  const t = OPT_TYPES[type];
+  trigger = trigger && triggersFor(type).includes(trigger) ? trigger : t.trigger;
+  return {strategy_type:type, trigger, ...COMMON_PARAMS, ...t.defaults, ...TRIGGERS[trigger].params, warmup:50};
+}
+
+// Params object written to the Params box (only the keys this type + trigger use)
+function builderParams(cfg){
+  const keep = builderDefaults(cfg.strategy_type, cfg.trigger);
+  const out = {};
+  for (const k of Object.keys(keep)) out[k] = cfg[k] !== undefined ? cfg[k] : keep[k];
+  return out;
+}
+
+function generateCode(cfg){
+  const t = OPT_TYPES[cfg.strategy_type], tr = TRIGGERS[cfg.trigger];
+  const exitBlock = t.neutral ? '' : `
+        if p.get("exit_on_opposite") and direction and direction != sp["direction"]:
+            return ctx.close_spread("opposite signal")`;
+  return `${BUILDER_MARK} — ${t.label} · entry: ${tr.label}
+# ${t.desc}
+# Entry: ${tr.desc}
+# Exits: take profit / stop loss (% of the entry debit or credit), close by a set time on expiry day${t.neutral ? '' : ', opposite signal'}.
+# All numbers live in Params (ctx.params). You can edit this code freely.
+
+
+${t.legs}
+
+
+def entry_signal(df, ctx, p):
+    """Return "bull", "bear", "neutral" or None."""
+${tr.code}
+
+
+def on_bar(df, ctx):
+    p = ctx.params
+    direction = entry_signal(df, ctx, p)
+
+    # 1) manage the open position
+    sp = ctx.state.get("spread")
+    if sp:
+        exit_signal = ctx.spread_exit(take_profit_pct=p["take_profit_pct"], stop_loss_pct=p["stop_loss_pct"],
+                                      exit_time=p["exit_time"], exit_days_before=p["exit_days_before"])
+        if exit_signal:
+            return exit_signal${exitBlock}
+        return None
+
+    # 2) look for a new entry
+    if not direction or not ctx.in_session(p["entry_start"], p["entry_end"]):
+        return None
+    if p.get("one_trade_per_day") and ctx.state.get("last_entry_date") == ctx.now_et.date().isoformat():
+        return None
+    return ctx.open_spread("${cfg.strategy_type}", legs(direction, p), dte=p["dte"], qty=p["qty"], direction=direction)
+`;
+}
+
+// Human-readable leg preview: [{label, legs:[{side,type,offset}]}]
+function legPreview(cfg){
+  const p = cfg, T = cfg.strategy_type;
+  const L = (side, type, offset) => ({side, type, offset});
+  if (T === 'long_spread') return [
+    {label:'Bull signal', legs:[L('buy','call',p.long_offset), L('sell','call',p.long_offset + p.width)]},
+    {label:'Bear signal', legs:[L('buy','put',-p.long_offset), L('sell','put',-(p.long_offset + p.width))]}];
+  if (T === 'short_spread') return [
+    {label:'Bull signal', legs:[L('sell','put',-p.short_offset), L('buy','put',-(p.short_offset + p.width))]},
+    {label:'Bear signal', legs:[L('sell','call',p.short_offset), L('buy','call',p.short_offset + p.width)]}];
+  if (T === 'iron_condor') return [{label:'Neutral', legs:[L('buy','put',-(p.short_offset + p.wing_width)), L('sell','put',-p.short_offset),
+    L('sell','call',p.short_offset), L('buy','call',p.short_offset + p.wing_width)]}];
+  return [{label:'Neutral', legs:[L('buy','put',-p.wing_width), L('sell','put',0), L('sell','call',0), L('buy','call',p.wing_width)]}];
+}
+// BUILDER-END
+
+// ---------- option strategy builder: UI ----------
+let BCFG = null, lastGenerated = '';
+const offTxt = o => o === 0 ? 'ATM' : (o > 0 ? '+' : '−') + Math.abs(o);
+function renderBuilder(){
+  const el = $('#builder'); if (!BCFG) { el.hidden = true; return; }
+  el.hidden = false;
+  const t = OPT_TYPES[BCFG.strategy_type], tr = TRIGGERS[BCFG.trigger];
+  $('#bType').innerHTML = Object.entries(OPT_TYPES).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+  $('#bType').value = BCFG.strategy_type;
+  $('#bTrigger').innerHTML = triggersFor(BCFG.strategy_type).map(k => `<option value="${k}">${esc(TRIGGERS[k].label)}</option>`).join('');
+  $('#bTrigger').value = BCFG.trigger;
+  $('#bTypeChip').textContent = t.neutral ? 'neutral' : 'directional';
+  $('#bDesc').textContent = t.desc + ' Entry: ' + tr.desc;
+  const keys = Object.keys(builderParams(BCFG)).filter(k => FIELD_META[k]);
+  const field = k => {
+    const m = FIELD_META[k], v = BCFG[k];
+    if (m.type === 'check') return `<label class="ck"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}>${esc(m.label)}</label>`;
+    if (m.type === 'select') return `<div><label>${esc(m.label)}</label><select data-k="${k}">${Object.entries(m.options).map(([o, l]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+    if (m.type === 'time') return `<div><label>${esc(m.label)}</label><input type="time" data-k="${k}" value="${esc(v)}"></div>`;
+    return `<div><label>${esc(m.label)}</label><input type="number" data-k="${k}" value="${esc(v)}" step="${m.step || 1}" ${m.min !== undefined ? `min="${m.min}"` : ''}></div>`;
+  };
+  $('#bLegFields').innerHTML = keys.filter(k => FIELD_META[k].g === 'leg').map(field).join('');
+  $('#bTrigFields').innerHTML = keys.filter(k => FIELD_META[k].g === 'trig').map(field).join('');
+  const EXIT_ORDER = ['take_profit_pct','stop_loss_pct','exit_on_opposite','exit_time','exit_days_before','entry_start','entry_end','one_trade_per_day'];
+  $('#bExitFields').innerHTML = EXIT_ORDER.filter(k => keys.includes(k)).map(field).join('');
+  renderLegs();
+}
+function renderLegs(){
+  $('#bLegs').innerHTML = legPreview(BCFG).map(r => `<div class="lrow"><span>${esc(r.label)}</span>` +
+    r.legs.map(l => `<span class="leg ${l.side === 'buy' ? 'b' : 's'}">${l.side.toUpperCase()} ${BCFG.qty || 1}× ${l.type} ${offTxt(l.offset)}</span>`).join('') +
+    `<span style="color:var(--dim)">· ${BCFG.dte} DTE</span></div>`).join('');
+}
+function applyBuilder(regenCode){
+  $('#f_params').value = JSON.stringify(builderParams(BCFG), null, 2);
+  if (regenCode) {
+    const cur = editor.get();
+    if (cur.trim() && cur !== lastGenerated &&
+        !confirm('Regenerate the script for this strategy? Your edits to the code will be replaced.')) { renderLegs(); return; }
+    lastGenerated = generateCode(BCFG);
+    editor.set(lastGenerated);
+  }
+  renderLegs();
+}
+function startBuilder(type){
+  newDraft();
+  BCFG = builderDefaults(type);
+  const sym = ($('#f_symbol').value || '').toUpperCase();
+  $('#f_source').value = 'alpaca_stock';
+  $('#f_symbol').value = /^[A-Z]{1,5}$/.test(sym) && !/USDT$/.test(sym) && sym !== 'DEMO' ? sym : 'QQQ';
+  $('#f_timeframe').value = '5m';
+  $('#f_name').value = `${OPT_TYPES[type].label} — ${$('#f_symbol').value}`;
+  lastGenerated = '';
+  renderBuilder();
+  lastGenerated = generateCode(BCFG); editor.set(lastGenerated);
+  $('#f_params').value = JSON.stringify(builderParams(BCFG), null, 2);
+  updateSymbolHint();
+  $('#builder').scrollIntoView({behavior:'smooth', block:'start'});
+}
+// show the builder again for a saved strategy that was generated by it
+function syncBuilderFromStrategy(s){
+  const p = s.params || {};
+  if ((s.code || '').includes(BUILDER_MARK) && OPT_TYPES[p.strategy_type] && TRIGGERS[p.trigger]) {
+    BCFG = {...builderDefaults(p.strategy_type, p.trigger), ...p};
+    lastGenerated = s.code;
+  } else { BCFG = null; lastGenerated = ''; }
+  renderBuilder();
+}
+
+// ---------- hot crypto symbol dropdown ----------
+const HOT_SOURCES = ['binance_spot', 'binance_futures', 'alpaca_crypto'];
+const hotCache = {};
+let hotItems = [], hotSel = -1, hotTyped = false;
+const fmtVol = v => v == null ? '' : v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(0) + 'M' : '$' + Math.round(v);
+async function getHot(src){
+  const c = hotCache[src];
+  if (c && Date.now() - c.t < 60000) return c.d;
+  const d = await api('hot-symbols?source=' + src);
+  hotCache[src] = {t: Date.now(), d};
+  return d;
+}
+async function openHot(){
+  const src = $('#f_source').value, el = $('#hotList');
+  if (!HOT_SOURCES.includes(src) || !META) { el.hidden = true; return; }
+  if (!hotCache[src]) { el.innerHTML = '<div class="hd"><span>Loading hot coins…</span></div>'; el.hidden = false; }
+  let d;
+  try { d = await getHot(src); } catch(e) { el.hidden = true; return; }
+  if ($('#f_source').value !== src) return;
+  const q = hotTyped ? $('#f_symbol').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+  hotItems = d.symbols.filter(s => !q || s.symbol.replace(/[^A-Z0-9]/g, '').includes(q));
+  if (!hotItems.length) { el.hidden = true; return; }
+  hotSel = -1;
+  el.innerHTML = `<div class="hd"><span>🔥 Top ${d.symbols.length} by 24h volume</span><span>24h</span></div>` +
+    hotItems.map((s, i) => {
+      const ch = s.change_pct;
+      return `<div class="it" data-i="${i}"><span class="rk">${d.symbols.indexOf(s) + 1}</span><span>${esc(s.symbol)}</span>
+        <span class="px">${s.last != null ? esc(fmtN(s.last)) : ''}${s.quote_volume != null ? ' · ' + fmtVol(s.quote_volume) : ''}</span>
+        <span class="ch ${ch > 0 ? 'up' : ch < 0 ? 'dn' : ''}">${ch != null ? (ch > 0 ? '+' : '') + ch.toFixed(2) + '%' : ''}</span></div>`;
+    }).join('') + (d.note ? `<div class="note">${esc(d.note)}</div>` : '');
+  el.hidden = false;
+}
+function closeHot(){ $('#hotList').hidden = true; hotTyped = false; }
+function pickHot(i){
+  const s = hotItems[i]; if (!s) return;
+  $('#f_symbol').value = s.symbol; closeHot();
+}
+function markHot(){
+  $('#hotList').querySelectorAll('.it').forEach((n, i) => n.classList.toggle('sel', i === hotSel));
+}
+$('#f_symbol').addEventListener('focus', () => { hotTyped = false; openHot(); });
+$('#f_symbol').addEventListener('click', () => { if ($('#hotList').hidden) { hotTyped = false; openHot(); } });
+$('#f_symbol').addEventListener('input', () => { hotTyped = true; openHot(); });
+$('#f_symbol').addEventListener('keydown', e => {
+  if ($('#hotList').hidden) return;
+  if (e.key === 'ArrowDown') { hotSel = Math.min(hotItems.length - 1, hotSel + 1); markHot(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { hotSel = Math.max(0, hotSel - 1); markHot(); e.preventDefault(); }
+  else if (e.key === 'Enter' && hotSel >= 0) { pickHot(hotSel); e.preventDefault(); }
+  else if (e.key === 'Escape') closeHot();
+});
+$('#hotList').addEventListener('mousedown', e => {
+  const it = e.target.closest('.it'); if (it) { e.preventDefault(); pickHot(+it.dataset.i); }
+});
+document.addEventListener('mousedown', e => { if (!e.target.closest('.sym-wrap')) closeHot(); });
+// keep the symbol format valid when switching between crypto sources
+function convertSymbol(){
+  const src = $('#f_source').value, inp = $('#f_symbol'), v = inp.value.trim().toUpperCase();
+  const base = v.replace(/\/(USD|USDT|USDC)$/, '').replace(/(USDT|USDC|USD)$/, '');
+  const isCrypto = /^[A-Z0-9]+(\/?(USD|USDT|USDC))$/.test(v);
+  if (src === 'alpaca_crypto' && isCrypto) inp.value = base + '/USD';
+  else if (src.startsWith('binance') && isCrypto) inp.value = base + 'USDT';
+  else if (HOT_SOURCES.includes(src) && !isCrypto) inp.value = src === 'alpaca_crypto' ? 'BTC/USD' : 'BTCUSDT';
+  closeHot();
+}
+
+// ---------- wire up ----------
+setupEditor();
+$('#exampleSel').innerHTML += Object.entries(EXAMPLES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('');
+$('#exampleSel').onchange = e => { if (e.target.value) { newDraft(EXAMPLES[e.target.value]); e.target.value = ''; } };
+$('#newBtn').onclick = () => newDraft();
+$('#optSel').innerHTML += Object.entries(OPT_TYPES).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+$('#optSel').onchange = e => { if (e.target.value) { startBuilder(e.target.value); e.target.value = ''; } };
+$('#bType').onchange = e => {
+  const type = e.target.value, keep = {dte:BCFG.dte, qty:BCFG.qty};
+  BCFG = {...builderDefaults(type, BCFG.trigger), ...keep};
+  if (/^(Long spread|Short spread|Iron condor|Iron butterfly)/.test($('#f_name').value) || !$('#f_name').value)
+    $('#f_name').value = `${OPT_TYPES[type].label} — ${$('#f_symbol').value}`;
+  renderBuilder(); applyBuilder(true);
+};
+$('#bTrigger').onchange = e => {
+  BCFG = {...BCFG, ...TRIGGERS[e.target.value].params, trigger:e.target.value};
+  renderBuilder(); applyBuilder(true);
+};
+$('#builder').addEventListener('input', e => {
+  const k = e.target.dataset.k; if (!k || !BCFG) return;
+  const m = FIELD_META[k];
+  let v = m.type === 'check' ? e.target.checked : e.target.value;
+  if (!m.type) { v = parseFloat(v); if (isNaN(v)) return; }
+  BCFG[k] = v; applyBuilder(false);
+});
+$('#bClose').onclick = () => { $('#builder').hidden = true; };
+$('#f_params').addEventListener('change', () => {
+  if (!BCFG) return;
+  try { Object.assign(BCFG, JSON.parse($('#f_params').value)); renderBuilder(); } catch(e) {}
+});
+$('#f_source').onchange = () => { convertSymbol(); updateSymbolHint(); };
+$('#tokenBtn').onclick = askToken;
+$('#saveBtn').onclick = e => busy(e.target, save);
+$('#testBtn').onclick = e => busy(e.target, () => runTest('test'));
+$('#replayBtn').onclick = e => busy(e.target, () => runTest('replay'));
+$('#runBtn').onclick = e => busy(e.target, async () => {
+  const s = await save();
+  if (!confirm(`Run "${s.name}" live now? Any signal on the newest closed bar will be sent to the webhook.`)) return;
+  const r = await api(`strategies/${s.id}/run`, 'POST', {});
+  showResult(r, 'live'); await loadList(); loadHistory();
+});
+$('#resetBtn').onclick = e => busy(e.target, async () => {
+  if (!CUR || !confirm('Reset ctx.state, position and last processed bar for this strategy?')) return;
+  await api(`strategies/${CUR}/reset`, 'POST', {}); await loadList(); toast('State reset', 'good');
+});
+$('#delBtn').onclick = e => busy(e.target, async () => {
+  if (!CUR) return newDraft();
+  const s = LIST.find(x => x.id === CUR), items = s ? closePreview(s) : [];
+  if (!await confirmDialog({kind:'stop', title:`Delete "${s ? s.name : 'strategy'}"?`, okText: items.length ? 'Close all & delete' : 'Delete', html:
+      (items.length ? `<p>Open positions are closed first:</p><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul>` : '') +
+      '<p>The strategy is removed. Its order records are kept.</p>'})) return;
+  await api('strategies/' + CUR, 'DELETE'); CUR = null; await loadList();
+  LIST.length ? select(LIST[0].id) : newDraft(); toast('Deleted'); loadHistory().catch(() => {});
+});
+$('#f_enabled').onchange = async e => {
+  const want = e.target.checked;
+  if (!CUR) { e.target.checked = false; toast('Save the strategy first, then press ▶ to start it.'); return; }
+  e.target.checked = !want;                 // only flip after the user confirms
+  await setStatus(CUR, want ? 'live' : 'stopped');
+};
+$('#tplBtn').onclick = () => { $('#f_template').value = TEMPLATE; };
+$('#hookTestBtn').onclick = e => busy(e.target, async () => {
+  const r = await api('webhook-test', 'POST', readForm());
+  const bad = r.deliveries.filter(d => !d.ok);
+  toast(bad.length ? 'Failed: ' + bad.map(d => `${d.status ?? 'ERR'} ${d.response}`).join(' | ') : 'Delivered: ' + r.deliveries.map(d => d.status).join(', '), bad.length ? 'bad' : 'good');
+  $('#sigList').innerHTML = sigCard({action:'buy', symbol:$('#f_symbol').value, qty:'test', payload:r.payload, deliveries:r.deliveries});
+  showTab('signals');
+});
+$('#phList').innerHTML = PLACEHOLDERS.map(p => `<button type="button" data-p="${p}">{{${p}}}</button>`).join('');
+$('#phList').onclick = e => {
+  const p = e.target.dataset.p; if (!p) return;
+  const ta = $('#f_template'), s = ta.selectionStart, t = `{{${p}}}`;
+  ta.value = ta.value.slice(0, s) + t + ta.value.slice(ta.selectionEnd); ta.focus(); ta.selectionStart = ta.selectionEnd = s + t.length;
+};
+document.querySelectorAll('#outTabs .tab').forEach(t => t.onclick = () => showTab(t.dataset.t));
+$('#histBtn').onclick = () => loadHistory().catch(e => toast(e.message, 'bad'));
+$('#oScope').onclick = e => { const b = e.target.closest('[data-scope]'); if (!b) return;
+  OSCOPE = b.dataset.scope; $('#oScope').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadHistory().catch(err => toast(err.message, 'bad')); };
+$('#oStatus').onchange = renderOrders; $('#oKind').onchange = renderOrders;
+$('#oCsv').onclick = exportOrdersCsv;
+tickClock(); setInterval(tickClock, 20000);
+setInterval(() => { if (META) { loadList().catch(() => {}); loadHistory().catch(() => {}); } }, 15000);
+boot();
+</script>
+</body>
+</html>
