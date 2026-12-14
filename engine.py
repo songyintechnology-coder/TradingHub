@@ -50,12 +50,15 @@ SOURCES = {
     "alpaca_stock":    {"label": "Alpaca Stock",          "exchange": "ALPACA",  "asset": "stock",          "example": "QQQ"},
     "alpaca_crypto":   {"label": "Alpaca Crypto",         "exchange": "ALPACA",  "asset": "crypto",         "example": "BTC/USD"},
     "alpaca_option":   {"label": "Alpaca Option contract", "exchange": "ALPACA", "asset": "option",         "example": "QQQ261218C00600000"},
+    "tiger_stock":     {"label": "Tiger Stock (demo account data)", "exchange": "TIGER", "asset": "stock", "example": "QQQ"},
     "demo":            {"label": "Demo (random data)",    "exchange": "DEMO",    "asset": "demo",           "example": "DEMO"},
 }
 
 BINANCE_SPOT = os.getenv("BINANCE_SPOT_URL", "https://api.binance.com").rstrip("/")
 BINANCE_FUT = os.getenv("BINANCE_FUTURES_URL", "https://fapi.binance.com").rstrip("/")
 ALPACA_DATA = os.getenv("ALPACA_DATA_URL", "https://data.alpaca.markets").rstrip("/")
+# Tiger candles come from a read-only service next to this app; it holds the Tiger login, this app never sees it
+TIGER_BARS = os.getenv("TIGER_BARS_URL", "").rstrip("/")
 
 HTTP = requests.Session()
 HTTP.headers["User-Agent"] = "py-signal-hub/1.0"
@@ -148,6 +151,14 @@ def fetch_alpaca(kind: str, symbol: str, tf: str, limit: int) -> pd.DataFrame:
     return _to_frame(rows)
 
 
+def fetch_tiger(symbol: str, tf: str, limit: int) -> pd.DataFrame:
+    if not TIGER_BARS:
+        raise RuntimeError("TIGER_BARS_URL is not set (Tiger data is not set up on this server)")
+    data = _get(f"{TIGER_BARS}/bars", {"symbol": symbol.upper().replace(" ", ""), "tf": tf, "limit": limit + 1})
+    return _to_frame([(pd.Timestamp(x["t"], unit="ms", tz="UTC"), x["o"], x["h"], x["l"], x["c"], x.get("v", 0))
+                      for x in data.get("bars", [])])
+
+
 def fetch_demo(symbol: str, tf: str, limit: int) -> pd.DataFrame:
     """Deterministic random walk aligned to real candle times — for trying the page."""
     secs = TF_SECONDS[tf]
@@ -184,6 +195,8 @@ def fetch_candles(source: str, symbol: str, tf: str, limit: int = 300) -> pd.Dat
         df = fetch_alpaca("crypto", symbol, tf, limit)
     elif source == "alpaca_option":
         df = fetch_alpaca("option", symbol, tf, limit)
+    elif source == "tiger_stock":
+        df = fetch_tiger(symbol, tf, limit)
     elif source == "demo":
         df = fetch_demo(symbol, tf, limit)
     else:
