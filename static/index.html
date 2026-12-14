@@ -192,7 +192,7 @@ tr.odet td{background:#0f1318;padding:10px 12px}
   <div class="brand"><div class="mark">ƒ</div>Python Signal Hub <small>strategy → signal → webhook</small></div>
   <span class="chip" id="clock" title="Malaysia time · New York time"></span>
   <div class="hdr-right" id="hdrChips"></div>
-  <button class="btn sm ghost" id="tokenBtn" title="Admin token">🔑</button>
+  <button class="btn sm ghost" id="tokenBtn" title="Admin token" style="display:none">🔑</button>
 </header>
 
 <div class="layout">
@@ -723,7 +723,11 @@ function setupEditor(){
 async function api(path, method='GET', body){
   const r = await fetch('api/' + path, {method, headers:{'Content-Type':'application/json','X-Admin-Token':TOKEN},
                                          body: body === undefined ? undefined : JSON.stringify(body)});
-  if (r.status === 401) { askToken(); throw new Error('Admin token required'); }
+  if (r.status === 401) {
+    // the server has no admin token: a 401 means the site login ran out, so ask to sign in again, not for a token
+    if (META && META.auth === false) throw new Error('Signed out. Reload the page and sign in again.');
+    askToken(); throw new Error('Admin token required');
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || `HTTP ${r.status} ${r.statusText}`);
   return j;
@@ -1125,7 +1129,7 @@ async function boot(){
   $('#hdrChips').innerHTML = [
     `<span class="chip ${META.scheduler ? 'ok' : 'warn'}">scheduler ${META.scheduler ? 'on' : 'off'}</span>`,
     `<span class="chip ${META.alpaca_keys ? 'ok' : 'warn'}">alpaca ${META.alpaca_keys ? 'keys ✓' : 'no keys'}</span>`,
-    `<span class="chip ${META.auth ? 'ok' : 'bad'}">${META.auth ? 'token ✓' : 'no ADMIN_TOKEN'}</span>`].join('');
+    META.auth ? `<span class="chip ok">token ✓</span>` : ''].join('');
   await loadList();
   if (CUR) select(CUR); else if (LIST.length) select(LIST[0].id); else newDraft(EXAMPLES.demo);
 }
