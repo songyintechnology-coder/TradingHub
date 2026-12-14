@@ -4,7 +4,7 @@ The page address is kept out of this repo on purpose. Ask the server admin for i
 Every push to `main` goes there by itself (GitHub Actions, `.github/workflows/deploy.yml`).
 
 ## How a visit is protected
-1. A browser login box (user `tradinghub`) in front of the page.
+1. A browser login box (the team's shared dashboard login) in front of the page.
 2. Then the Hub's own admin token (key icon in the page).
 
 The Hub runs strategy code, so both must stay private. The app runs in a locked container: no root, read-only files,
@@ -23,13 +23,22 @@ The Hub runs strategy code, so both must stay private. The app runs in a locked 
 - This file and `.github/workflows/deploy.yml`, and `.gitignore`.
 - **Never** commit `.env` or `signals.db` (`.gitignore` blocks them). Keys live only on the server.
 
+## Data sources
+| Source | How it gets its data |
+|---|---|
+| Binance spot and futures | Through the server's own tunnel (this server's country is refused by Binance directly). No key needed. |
+| Alpaca stock, crypto, option | Paper keys kept on the server. |
+| Tiger stock | From a separate read-only candle service on the server. It holds the Tiger login; the Hub never sees it. Stocks only. |
+| Demo | Built-in random data. |
+
 ## Settings and keys (server only)
 `/opt/tradinghub/.env` on the server holds the admin token and the Alpaca keys. A push never changes it.
-To add the Alpaca keys later, ask the server admin to fill `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY` there and run
-`docker compose -f /opt/tradinghub/docker-compose.yml up -d --force-recreate`.
+After editing it, run `docker compose -f /opt/tradinghub/docker-compose.yml up -d --force-recreate --no-deps hub`.
+The compose file, the container limits and the tunnels are the server's own: changing them in the repo has no effect.
 
 ## Good to know
-- Binance blocks this server's country for futures. Spot works through a public mirror; futures data will not load.
 - The strategies and their sent-signal history are saved in a Docker volume (`tradinghub_hubdata`) and survive deploys.
 - A failed build keeps the old version running. Logs: `docker logs tradinghub`.
-- The server's compose file and limits are the server's own: changing them in the repo has no effect.
+- If Binance or Tiger candles stop loading, ask the server admin to check the tunnel and candle containers
+  (`tradinghub-binance-spot`, `tradinghub-binance-futures`, `tradinghub-tiger-bars`).
+- Tiger candles are limited to a small number of calls a minute because the Tiger login is shared with other programs.
