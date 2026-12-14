@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Never commit settings, keys or the database
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite

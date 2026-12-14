@@ -1,0 +1,31 @@
+# Every push to main goes to the server by itself.
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+#   DEPLOY_SSH_KEY, DEPLOY_HOST, DEPLOY_KNOWN_HOSTS  (their values are in the private folder you were given, never in this repo)
+# The key can only run the server's deploy script. The server's own compose file, Dockerfile and settings are never replaced by a push.
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send the code to the server (a dropped connection is retried; deploying twice is harmless)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          git archive --format=tar HEAD > /tmp/hub.tar
+          for i in 1 2 3 4 5 6; do
+            if ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "hubdeploy@$DEPLOY_HOST" < /tmp/hub.tar; then exit 0; fi
+            echo "attempt $i failed, trying again in 20 s"; sleep 20
+          done
+          exit 1
