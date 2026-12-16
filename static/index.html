@@ -213,6 +213,23 @@ tr.odet td{background:#0f1318;padding:10px 12px}
 </aside>
 
 <main>
+  <section class="card" id="ordersCard">
+    <div class="ohead">
+      <h2 style="margin:0">Order records</h2>
+      <div class="seg" id="oScope"><button data-scope="cur" class="on">This strategy</button><button data-scope="all">All strategies</button></div>
+      <select id="oStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="sent">Sent</option><option value="failed">Failed</option><option value="no_webhook">No webhook</option><option value="skipped">Skipped (paused)</option></select>
+      <select id="oKind" aria-label="Filter by type"><option value="">All types</option><option value="entry">Entries</option><option value="exit">Exits</option><option value="reverse">Reversals</option></select>
+      <button class="btn sm" id="oCsv">Export CSV</button>
+      <button class="btn sm" id="histBtn">Refresh</button>
+    </div>
+    <div class="stats" id="oStats"></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Time (MYT)</th><th>Strategy</th><th>Type</th><th>Action</th><th>Symbol</th><th>Qty</th><th>Price</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr></thead>
+      <tbody id="hist"><tr><td colspan="11" class="empty">No orders yet.</td></tr></tbody>
+    </table></div>
+    <div class="hint">Every signal is recorded as an order: sent, failed, or skipped while paused. P&amp;L is realized profit from the signal prices (average-cost; options ×100), before fees and slippage — your broker's fills may differ.</div>
+  </section>
+
   <section class="card builder" id="builder" hidden>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
       <h2 style="margin:0">Option strategy builder</h2>
@@ -316,22 +333,6 @@ tr.odet td{background:#0f1318;padding:10px 12px}
     <div id="pane-logs" hidden><pre id="logs">—</pre></div>
   </section>
 
-  <section class="card" id="ordersCard">
-    <div class="ohead">
-      <h2 style="margin:0">Order records</h2>
-      <div class="seg" id="oScope"><button data-scope="cur" class="on">This strategy</button><button data-scope="all">All strategies</button></div>
-      <select id="oStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="sent">Sent</option><option value="failed">Failed</option><option value="no_webhook">No webhook</option><option value="skipped">Skipped (paused)</option></select>
-      <select id="oKind" aria-label="Filter by type"><option value="">All types</option><option value="entry">Entries</option><option value="exit">Exits</option><option value="reverse">Reversals</option></select>
-      <button class="btn sm" id="oCsv">Export CSV</button>
-      <button class="btn sm" id="histBtn">Refresh</button>
-    </div>
-    <div class="stats" id="oStats"></div>
-    <div class="tbl-wrap"><table>
-      <thead><tr><th>Time (MYT)</th><th>Strategy</th><th>Type</th><th>Action</th><th>Symbol</th><th>Qty</th><th>Price</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr></thead>
-      <tbody id="hist"><tr><td colspan="11" class="empty">No orders yet.</td></tr></tbody>
-    </table></div>
-    <div class="hint">Every signal is recorded as an order: sent, failed, or skipped while paused. P&amp;L is realized profit from the signal prices (average-cost; options ×100), before fees and slippage — your broker's fills may differ.</div>
-  </section>
 </main>
 </div>
 <div class="toast" id="toast"></div>
