@@ -941,6 +941,7 @@ def execute(job: dict) -> dict:
         warm = max(1, min(warm, len(df) - 1))
         state, pos, cache, signals = {}, 0.0, {}, []
         cash, own_pos = 0.0, 0.0
+        mult = 100 if job.get("contract") else 1
         try:
             with contextlib.redirect_stdout(buf):
                 for i in range(warm, len(df)):
@@ -952,9 +953,11 @@ def execute(job: dict) -> dict:
                         s["position_after"] = pos
                         s["bar_time"] = sub.index[-1].isoformat()
                         # rough P&L only for signals that trade the charted symbol itself
-                        if s.get("symbol") == job["symbol"] and not s.get("legs") and s.get("asset") != "option":
+                        # (an auto-picked contract is charted itself, so it counts too, x100 per contract)
+                        if s.get("symbol") == job["symbol"] and not s.get("legs") and (
+                                s.get("asset") != "option" or job.get("contract")):
                             px = _num(s.get("price")) or ctx.close
-                            cash -= (pos - prev) * px
+                            cash -= (pos - prev) * px * mult
                             own_pos += pos - prev
                         signals.append(s)
                     state = ctx.state
@@ -965,7 +968,7 @@ def execute(job: dict) -> dict:
                 "signals": signals[-500:], "bars": _bars(df),
                 "markers": [_marker(s, s["bar_time"]) for s in signals[-500:]],
                 "stats": {"bars": len(df) - warm, "signals": len(signals),
-                          "rough_pnl": cash + own_pos * close, "open_position": pos},
+                          "rough_pnl": cash + own_pos * close * mult, "open_position": pos},
                 "logs": buf.getvalue()[-6000:]}
 
     # live / test: evaluate only the newest closed bar
