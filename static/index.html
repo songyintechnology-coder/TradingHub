@@ -213,6 +213,10 @@ tr.odet td{background:#0f1318;padding:10px 12px}
 </aside>
 
 <main>
+  <section class="card" id="statusCard">
+    <div class="status" id="liveStatus"></div>
+  </section>
+
   <section class="card" id="ordersCard">
     <div class="ohead">
       <h2 style="margin:0">Order records</h2>
@@ -260,7 +264,6 @@ tr.odet td{background:#0f1318;padding:10px 12px}
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
     </div>
-    <div class="status" id="liveStatus" style="margin-top:12px"></div>
   </section>
 
   <section class="card">
