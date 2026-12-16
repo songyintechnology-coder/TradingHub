@@ -93,13 +93,6 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .tab{padding:7px 12px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab.active{color:var(--text);border-color:var(--accent)}
 #chart{height:340px;width:100%}
-.pnlwrap{position:relative;margin:0 0 12px}
-.pnlhead{display:flex;align-items:baseline;gap:10px;font-family:var(--mono);font-size:12px;color:var(--muted);margin-bottom:4px}
-.pnlhead b{color:var(--text);font-weight:500}
-#pnlChart{height:200px;width:100%}
-#pnlEmpty{height:64px;display:grid;place-items:center;color:var(--muted);font-size:13px;border:1px dashed var(--line);border-radius:6px}
-.pnltip{position:absolute;pointer-events:none;z-index:5;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-family:var(--mono);font-size:12px;color:var(--text);white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.35)}
-.pnltip .m{color:var(--muted)}
 .out-msg{font-family:var(--mono);font-size:12.5px;padding:8px 10px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);margin-bottom:10px}
 .out-msg.ok{border-color:#1e5c45}.out-msg.bad{border-color:#6b2a2a;color:#ffb4b4}
 .stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
@@ -236,12 +229,6 @@ tr.odet td{background:#0f1318;padding:10px 12px}
       <button class="btn sm" id="histBtn">Refresh</button>
     </div>
     <div class="stats" id="oStats"></div>
-    <div class="pnlwrap">
-      <div class="pnlhead">Profit · cumulative realized P&amp;L <b id="pnlNow"></b></div>
-      <div id="pnlEmpty" hidden>No closed trades yet. The profit line starts at the first exit.</div>
-      <div id="pnlChart"></div>
-      <div class="pnltip" id="pnlTip" hidden></div>
-    </div>
     <div class="tbl-wrap"><table>
       <thead><tr><th>Time (MYT)</th><th>Strategy</th><th>Type</th><th>Action</th><th>Symbol</th><th>Qty</th><th>Price</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr></thead>
       <tbody id="hist"><tr><td colspan="11" class="empty">No orders yet.</td></tr></tbody>
@@ -1080,7 +1067,6 @@ function renderOrders(){
     ['Realized P&L', pnlTxt(pnl) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
     ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span>${v}</div>`).join('');
-  drawPnl();
   if (!rows.length) {
     $('#hist').innerHTML = `<tr><td colspan="11" class="empty">${!CUR && OSCOPE === 'cur' ? 'Save a strategy to see its orders.' : 'No orders yet.'}</td></tr>`;
     return;
@@ -1109,57 +1095,6 @@ function renderOrders(){
     d.hidden ? OPEN_DET.delete(tr.dataset.id) : OPEN_DET.add(tr.dataset.id);
   });
 }
-// ---------- profit chart: cumulative realized P&L of the orders in scope ----------
-let pchart = null, pseries = null, PPTS = [];
-function drawPnl(){
-  const el = $('#pnlChart'), closes = ORDERS.filter(r => r.pnl != null && r.created_at)
-    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  $('#pnlEmpty').hidden = closes.length > 0; el.hidden = !closes.length;
-  $('#pnlNow').innerHTML = closes.length ? pnlTxt(closes.reduce((t, r) => t + r.pnl, 0)) : '';
-  if (!closes.length || !window.LightweightCharts) { PPTS = []; return; }
-  // start at 0 at the earliest order in scope, then one point per closed trade (same second: merged)
-  const first = Math.min(...ORDERS.map(r => new Date(r.created_at).getTime() / 1000 | 0));
-  let cum = 0; PPTS = [];
-  const t0 = Math.min(first, (new Date(closes[0].created_at).getTime() / 1000 | 0) - 60);
-  PPTS.push({time: t0, value: 0, trades: []});
-  for (const r of closes) {
-    cum += r.pnl;
-    const t = Math.max(new Date(r.created_at).getTime() / 1000 | 0, PPTS[PPTS.length - 1].time + (PPTS.length === 1 ? 1 : 0));
-    const last = PPTS[PPTS.length - 1];
-    if (t === last.time && last.trades.length) { last.value = cum; last.trades.push(r); }
-    else PPTS.push({time: t, value: cum, trades: [r]});
-  }
-  if (!pchart) {
-    pchart = LightweightCharts.createChart(el, {height: 200, layout:{background:{color:'transparent'}, textColor:'#7f8b99', fontFamily:'IBM Plex Mono', fontSize: 11},
-      localization:{timeFormatter: t => fmtT(t * 1000), priceFormatter: v => (v > 0 ? '+' : '') + v.toFixed(2)},
-      grid:{vertLines:{visible:false}, horzLines:{color:'#1c232c'}}, rightPriceScale:{borderVisible:false, scaleMargins:{top:.12, bottom:.12}},
-      timeScale:{borderColor:'#252d38', timeVisible:true, secondsVisible:false,
-                 tickMarkFormatter:(t, type) => type <= 2 ? _fMYday.format(new Date(t * 1000)) : _fMYhm.format(new Date(t * 1000))},
-      crosshair:{mode:1, vertLine:{color:'#3a4553', labelVisible:false}, horzLine:{color:'#3a4553'}},
-      handleScroll:false, handleScale:false});
-    pseries = pchart.addBaselineSeries({baseValue:{type:'price', price:0}, lineWidth:2,
-      topLineColor:'#2fbf86', topFillColor1:'rgba(47,191,134,.22)', topFillColor2:'rgba(47,191,134,.02)',
-      bottomLineColor:'#ef5a5a', bottomFillColor1:'rgba(239,90,90,.02)', bottomFillColor2:'rgba(239,90,90,.22)',
-      lineType:1, pointMarkersVisible:true, pointMarkersRadius:4, crosshairMarkerRadius:5, priceLineVisible:false, lastValueVisible:true});
-    pseries.createPriceLine({price:0, color:'#3a4553', lineWidth:1, lineStyle:2, axisLabelVisible:false});
-    new ResizeObserver(() => pchart.applyOptions({width: el.clientWidth})).observe(el);
-    const tip = $('#pnlTip');
-    pchart.subscribeCrosshairMove(p => {
-      const pt = p.time != null && PPTS.find(x => x.time === p.time);
-      if (!pt || !p.point || !pt.trades.length) { tip.hidden = true; return; }
-      tip.innerHTML = `<div class="m">${esc(fmtT(pt.time * 1000))}</div>` +
-        pt.trades.map(r => `<div>${esc(r.strategy_name)} · ${esc(r.symbol)} ${pnlTxt(r.pnl)}</div>`).join('') +
-        `<div class="m">Total ${pnlTxt(pt.value)}</div>`;
-      tip.hidden = false;
-      const w = tip.offsetWidth, x = p.point.x + 14 + w > el.clientWidth ? p.point.x - w - 14 : p.point.x + 14;
-      tip.style.left = Math.max(0, x) + 'px'; tip.style.top = (22 + Math.max(0, p.point.y - 30)) + 'px';
-    });
-  }
-  pchart.applyOptions({width: el.clientWidth});
-  pseries.setData(PPTS.map(({time, value}) => ({time, value})));
-  pchart.timeScale().fitContent();
-}
-
 function exportOrdersCsv(){
   const rows = filteredOrders();
   if (!rows.length) { toast('No orders to export'); return; }
