@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Python Signal Hub</title>
+<title>Trading Hub</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2024%2024%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22f%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23f5c76a%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23d9892b%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20rx%3D%226%22%20fill%3D%22url%28%23f%29%22/%3E%3Cg%20stroke%3D%22%231a1306%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%226.5%22%20y1%3D%229%22%20x2%3D%226.5%22%20y2%3D%2218%22/%3E%3Cline%20x1%3D%2212%22%20y1%3D%226.5%22%20x2%3D%2212%22%20y2%3D%2215.5%22/%3E%3Cline%20x1%3D%2217.5%22%20y1%3D%224.5%22%20x2%3D%2217.5%22%20y2%3D%2212.5%22/%3E%3C/g%3E%3Crect%20x%3D%225%22%20y%3D%2211%22%20width%3D%223%22%20height%3D%225%22%20rx%3D%22.6%22%20fill%3D%22%231a1306%22/%3E%3Crect%20x%3D%2210.5%22%20y%3D%228.5%22%20width%3D%223%22%20height%3D%225%22%20rx%3D%22.6%22%20fill%3D%22%231a1306%22%20fill-opacity%3D%22.55%22/%3E%3Crect%20x%3D%2216%22%20y%3D%226%22%20width%3D%223%22%20height%3D%224.5%22%20rx%3D%22.6%22%20fill%3D%22%231a1306%22/%3E%3Cpath%20d%3D%22M4%2020%20L9.5%2015.5%20L13.5%2017%20L20%2010.5%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-opacity%3D%22.9%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
@@ -25,7 +26,8 @@ a{color:var(--info)}
 button,input,select,textarea{font:inherit;color:inherit}
 header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20}
 .brand{font-family:var(--mono);font-weight:600;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
-.brand .mark{width:22px;height:22px;border-radius:5px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:13px;font-weight:700}
+.brand .mark{width:26px;height:26px;display:block;filter:drop-shadow(0 0 6px rgba(232,176,75,.35))}
+.brand .mark svg{width:100%;height:100%;display:block}
 .brand small{color:var(--muted);font-weight:400}
 .hdr-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .chip{font-family:var(--mono);font-size:11.5px;padding:3px 8px;border:1px solid var(--line2);border-radius:99px;color:var(--muted);white-space:nowrap}
@@ -189,7 +191,7 @@ tr.odet td{background:#0f1318;padding:10px 12px}
 </head>
 <body>
 <header>
-  <div class="brand"><div class="mark">ƒ</div>Python Signal Hub <small>strategy → signal → webhook</small></div>
+  <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="thg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5c76a"/><stop offset="1" stop-color="#d9892b"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#thg)"/><g stroke="#1a1306" stroke-width="1.4" stroke-linecap="round"><line x1="6.5" y1="9" x2="6.5" y2="18"/><line x1="12" y1="6.5" x2="12" y2="15.5"/><line x1="17.5" y1="4.5" x2="17.5" y2="12.5"/></g><rect x="5" y="11" width="3" height="5" rx=".6" fill="#1a1306"/><rect x="10.5" y="8.5" width="3" height="5" rx=".6" fill="#1a1306" fill-opacity=".55"/><rect x="16" y="6" width="3" height="4.5" rx=".6" fill="#1a1306"/><path d="M4 20 L9.5 15.5 L13.5 17 L20 10.5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/></svg></div>Trading Hub <small>strategy → signal → webhook</small></div>
   <span class="chip" id="clock" title="Malaysia time · New York time"></span>
   <div class="hdr-right" id="hdrChips"></div>
   <button class="btn sm ghost" id="tokenBtn" title="Admin token" style="display:none">🔑</button>
@@ -987,12 +989,22 @@ function stratState(s){
   if (st === 'paused') return {k:'paused', t:'PAUSED'};
   return {k:'live', t: s.running ? 'RUNNING' : 'LIVE'};
 }
+// Nasdaq 23/5 (New York time): Day 4:00 AM-8:00 PM (pre-market, regular 9:30-4:00, after-hours),
+// pause 8-9 PM, Overnight 9 PM-4 AM. The week runs Sunday 9 PM to Friday 8 PM. Holidays are not checked.
+function usSession(wd, hm){
+  if (wd === 6 || (wd === 0 && hm < 1260) || (wd === 5 && hm >= 1200)) return {t:'closed', c:'var(--muted)'};
+  if (hm >= 1200 && hm < 1260) return {t:'paused · overnight opens 9 PM', c:'var(--muted)'};
+  if (hm >= 1260 || hm < 240) return {t:'open · overnight', c:'var(--info)'};
+  if (hm < 570) return {t:'open · pre-market', c:'var(--accent)'};
+  if (hm < 960) return {t:'open · regular', c:'var(--up)'};
+  return {t:'open · after-hours', c:'var(--accent)'};
+}
 function tickClock(){
   const now = new Date();
   const ny = new Date(now.toLocaleString('en-US', {timeZone:'America/New_York'}));
   const hm = ny.getHours() * 60 + ny.getMinutes(), wd = ny.getDay();
-  const open = wd >= 1 && wd <= 5 && hm >= 570 && hm < 960;
-  $('#clock').innerHTML = `${ampm(_fMYshort.format(now))} MYT · ${_fNY.format(now)} NY · <span style="color:${open ? 'var(--up)' : 'var(--muted)'}">US market ${open ? 'open' : 'closed'}</span>`;
+  const m = usSession(wd, hm);
+  $('#clock').innerHTML = `${ampm(_fMYshort.format(now))} MYT · ${_fNY.format(now)} NY · <span style="color:${m.c}">US market ${m.t}</span>`;
 }
 const fmtN = v => v === null || v === undefined || v === '' ? '' : (typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(2) : +v.toPrecision(6)) : v);
 
