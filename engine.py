@@ -52,6 +52,8 @@ SOURCES = {
     "alpaca_option":   {"label": "Alpaca Option contract", "exchange": "ALPACA", "asset": "option",         "example": "QQQ261218C00600000"},
     "tiger_stock":     {"label": "Tiger Stock (demo account data)", "exchange": "TIGER", "asset": "stock", "example": "QQQ"},
     "tiger_option":    {"label": "Tiger Option contract", "exchange": "TIGER", "asset": "option", "example": "QQQ261218C00640000"},
+    "tiger_option_auto":  {"label": "Tiger Option (auto contract)",  "exchange": "TIGER",  "asset": "option", "example": "TQQQ"},
+    "alpaca_option_auto": {"label": "Alpaca Option (auto contract)", "exchange": "ALPACA", "asset": "option", "example": "TQQQ"},
     "demo":            {"label": "Demo (random data)",    "exchange": "DEMO",    "asset": "demo",           "example": "DEMO"},
 }
 
@@ -200,6 +202,9 @@ def fetch_candles(source: str, symbol: str, tf: str, limit: int = 300) -> pd.Dat
     if tf not in TF_SECONDS:
         raise ValueError(f"Unsupported timeframe {tf!r}. Use one of {list(TF_SECONDS)}")
     limit = int(limit)
+    if source in AUTO_OPTION:
+        a = AUTO_OPTION[source]
+        source = a["contract"] if OCC.match(str(symbol).upper().replace(" ", "")) else a["stock"]
     if source == "binance_spot":
         df = fetch_binance(symbol, tf, limit)
     elif source == "binance_futures":
@@ -372,12 +377,12 @@ def option_chain(underlying, type=None, expiration=None, expiration_gte=None,
     return out
 
 
-def pick_option(underlying, side="call", dte=0, offset=0, price=None) -> dict | None:
+def pick_option(underlying, side="call", dte=0, offset=0, price=None, source=None) -> dict | None:
     """Nearest expiry >= today+dte, strike nearest `price`; offset>0 = further OTM."""
     side = "call" if str(side).lower().startswith("c") else "put"
     target = et_today() + timedelta(days=int(dte))
     chain = option_chain(underlying, type=side, expiration_gte=target.isoformat(),
-                         expiration_lte=(target + timedelta(days=21)).isoformat())
+                         expiration_lte=(target + timedelta(days=21)).isoformat(), source=source)
     if not chain:
         return None
     exp = min(c["expiry"] for c in chain)
@@ -387,6 +392,56 @@ def pick_option(underlying, side="call", dte=0, offset=0, price=None) -> dict | 
     i = min(range(len(strikes)), key=lambda j: abs(strikes[j]["strike"] - float(price)))
     i = i + int(offset) if side == "call" else i - int(offset)
     return strikes[max(0, min(len(strikes) - 1, i))]
+
+
+# --------------------------------------------------------------------------- #
+# Option data sources with an automatically picked contract
+# --------------------------------------------------------------------------- #
+# Symbol = the underlying (TQQQ). Params choose the contract:
+#   option_side "call" | "put"      (default "call")
+#   option_dte  days to expiry      (default 0 = nearest expiry from today)
+#   option_offset strikes from ATM  (default 0; +1 = one strike out of the money)
+#   option_roll "daily" | "expiry"  (default "daily": re-pick each New York day while flat)
+# The picked contract is kept in ctx.state["auto_contract"] and never changes while a position is open.
+AUTO_OPTION = {
+    "tiger_option_auto":  {"contract": "tiger_option",  "stock": "tiger_stock",  "chain": "tiger"},
+    "alpaca_option_auto": {"contract": "alpaca_option", "stock": "alpaca_stock", "chain": "alpaca"},
+}
+
+
+def resolve_auto_contract(job: dict, allow_pick: bool = True) -> dict:
+    """For an auto-contract source: pick (or keep) the contract and return the job set up to run on it."""
+    if job.get("source") not in AUTO_OPTION:
+        return job
+    a, p = AUTO_OPTION[job["source"]], job.get("params") or {}
+    underlying = str(job["symbol"]).upper().replace(" ", "")
+    if OCC.match(underlying):
+        raise ValueError(f"Auto-contract source: put the underlying in Symbol (e.g. TQQQ), not a contract ({underlying})")
+    side = "call" if str(p.get("option_side", "call")).lower().startswith("c") else "put"
+    dte, offset = int(p.get("option_dte", 0) or 0), int(p.get("option_offset", 0) or 0)
+    roll = str(p.get("option_roll", "daily")).lower()
+    state = dict(job.get("state") or {})
+    cur, today = state.get("auto_contract"), et_today().isoformat()
+    holding = abs(float(job.get("position") or 0)) > 1e-12
+    want = {"underlying": underlying, "side": side, "dte": dte, "offset": offset}
+    keep = bool(cur) and (holding or not allow_pick or (
+        all(cur.get(k) == v for k, v in want.items())
+        and str(cur.get("expiry") or "") >= today
+        and (roll == "expiry" or cur.get("picked_on") == today)))
+    if not keep and allow_pick:
+        under = fetch_candles(a["stock"], underlying, job["timeframe"], 5)
+        if under.empty:
+            raise RuntimeError(f"No {underlying} candles to price the option pick")
+        px = float(under["close"].iloc[-1])
+        c = pick_option(underlying, side=side, dte=dte, offset=offset, price=px, source=a["chain"])
+        if not c:
+            raise RuntimeError(f"No {side} contracts found for {underlying} from {today} + {dte} days")
+        cur = {**want, "symbol": c["symbol"], "strike": c["strike"], "expiry": str(c["expiry"]),
+               "type": c.get("type") or side, "picked_on": today, "underlying_price": round(px, 4)}
+        state["auto_contract"] = cur
+    if not cur:
+        return {**job, "underlying": underlying}
+    return {**job, "symbol": cur["symbol"], "underlying": underlying, "contract": cur, "state": state}
 
 
 def _mid(q: dict):
@@ -569,6 +624,8 @@ class Ctx:
 
     def __init__(self, job, df, state, position, replay=False, cache=None):
         self.symbol = job["symbol"]
+        self.underlying = job.get("underlying") or job["symbol"]   # auto-contract sources: the stock; else = symbol
+        self.contract = job.get("contract")                         # auto-contract sources: the picked contract
         self.source = job["source"]
         self.timeframe = job["timeframe"]
         self.params = job.get("params") or {}
@@ -753,6 +810,11 @@ def normalize(raw, ctx: Ctx) -> list[dict]:
         s["action"] = a
         s.setdefault("symbol", ctx.symbol)
         s.setdefault("qty", ctx.params.get("qty", 1))
+        if ctx.contract and s["symbol"] == ctx.symbol:   # auto-contract source: the order is for the option
+            s.setdefault("asset", "option")
+            s.setdefault("underlying", ctx.underlying)
+            if s.get("price") is None and not s.get("legs"):
+                s["price"] = ctx.close             # the option's own close
         # options / multi-leg: price is the option premium, never the underlying's close
         if s.get("price") is None and not s.get("legs") and s.get("asset") != "option":
             s["price"] = ctx.close
@@ -825,6 +887,7 @@ def default_close_all(ctx: Ctx) -> list[dict]:
 
 def execute_stop(job: dict) -> dict:
     buf, data_error = io.StringIO(), None
+    job = resolve_auto_contract(job, allow_pick=False)   # close the contract that is held, never a new one
     try:
         df = fetch_candles(job["source"], job["symbol"], job["timeframe"], 50)
     except Exception as e:      # closing must work even if market data is down
@@ -860,11 +923,16 @@ def execute(job: dict) -> dict:
     if mode == "stop":
         return execute_stop(job)
     lookback = int(job.get("lookback") or 300)
+    job = resolve_auto_contract(job)
     df = fetch_candles(job["source"], job["symbol"], job["timeframe"], lookback)
     if df.empty:
         return {"ok": False, "error": f'No closed candles returned for {job["symbol"]} ({job["source"]}, {job["timeframe"]})'}
     fn = compile_strategy(job["code"])["on_bar"]
     buf = io.StringIO()
+    if job.get("contract"):
+        c = job["contract"]
+        buf.write(f'option contract {c["symbol"]} ({c["underlying"]} {c["type"]} {c["strike"]} exp {c["expiry"]}, '
+                  f'picked {c["picked_on"]} at {c["underlying"]} {c["underlying_price"]})\n')
     bar_time = df.index[-1].isoformat()
     close = float(df["close"].iloc[-1])
 

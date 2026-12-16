@@ -266,6 +266,11 @@ tr.odet td{background:#0f1318;padding:10px 12px}
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
     </div>
+    <div class="hint" id="autoOptHint" hidden style="margin-top:10px">Auto contract: put the underlying in Symbol (e.g. TQQQ). The hub picks the contract and
+      runs your strategy on its candles. Choose it in Params: <code>"option_side": "call"</code> or <code>"put"</code>,
+      <code>"option_dte": 0</code> (days to expiry), <code>"option_offset": 0</code> (strikes from at-the-money; 1 = one strike out of the money),
+      <code>"option_roll": "daily"</code> (pick again each day while flat) or <code>"expiry"</code>. It never changes contract while a position is open;
+      <code>ctx.contract</code> and <code>ctx.underlying</code> tell your code which one. Options trade 9:30 AM–4:00 PM New York time only.</div>
   </section>
 
   <section class="card">
@@ -775,6 +780,7 @@ function fillForm(s){
 function updateSymbolHint(){
   const src = (META?.sources || []).find(x => x.id === $('#f_source').value);
   $('#f_symbol').placeholder = src ? src.example : '';
+  $('#autoOptHint').hidden = !/_option_auto$/.test($('#f_source').value);
 }
 function renderStatus(){
   const s = LIST.find(x => x.id === CUR);
@@ -979,7 +985,7 @@ const _fNY = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', week
 const ampm = s => s.replace(/\s?(am|pm)\b/gi, m => ' ' + m.trim().toUpperCase());
 const fmtT = t => t ? ampm(_fMY.format(new Date(t))) + ' ' + TZ_LABEL : '';
 const fmtNY = t => t ? _fNY.format(new Date(t)) + ' New York' : '';
-const US_SOURCES = ['alpaca_stock', 'alpaca_option'];
+const US_SOURCES = ['alpaca_stock', 'alpaca_option', 'tiger_stock', 'tiger_option', 'tiger_option_auto', 'alpaca_option_auto'];
 // bar time in MYT, plus New York time for US stock/option bars (they follow US market hours)
 const barT = (t, source) => !t ? '' : fmtT(t) + (US_SOURCES.includes(source || $('#f_source').value) ? ` (${fmtNY(t)})` : '');
 function stratState(s){

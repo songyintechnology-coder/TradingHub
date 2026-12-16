@@ -131,6 +131,23 @@ webhook's response. Filter by strategy, status or type, and **Export CSV**.
 P&L uses average-cost accounting on the signal prices (options ×100, spreads from the close's
 `pnl_per_share`) — before fees and slippage, so your broker's fills are the final word.
 
+## Option data with an auto-picked contract
+
+Data sources **Tiger Option (auto contract)** and **Alpaca Option (auto contract)**: put the underlying in Symbol
+(e.g. `TQQQ`) and the hub picks the option contract, then runs your strategy on that contract's candles.
+Choose the contract in Params:
+
+| Param | Default | |
+|---|---|---|
+| `option_side` | `"call"` | `"call"` or `"put"` |
+| `option_dte` | `0` | days to expiry: the nearest expiry on or after today + this |
+| `option_offset` | `0` | strikes from at-the-money (priced from the underlying's last close); `1` = one strike out of the money |
+| `option_roll` | `"daily"` | `"daily"`: pick again each New York day while flat; `"expiry"`: keep until it expires |
+
+The contract never changes while a position is open. It is kept in `ctx.state["auto_contract"]`; your code sees it as
+`ctx.contract` (symbol, strike, expiry, type) and `ctx.symbol`, and the stock as `ctx.underlying`. Signals default to
+that contract with `asset: "option"` and the option's price, and P&L counts ×100. Options only trade 9:30 AM–4:00 PM New York time.
+
 ## Option strategy builder
 
 Pick a strategy in the sidebar under **Option strategy builder** and the script and Params are written for you:
