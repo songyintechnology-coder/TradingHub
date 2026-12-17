@@ -169,6 +169,7 @@ details.help pre{margin-top:10px;max-height:none}
 .ost{font-family:var(--mono);font-size:11px;font-weight:600}
 .ost.sent{color:var(--up)}.ost.failed{color:var(--down)}.ost.skipped{color:var(--dim)}.ost.no_webhook{color:#f2c94c}
 .pnl.up{color:var(--up)}.pnl.dn{color:var(--down)}
+.pnl small{font-size:.86em;opacity:.8}
 tr.orow{cursor:pointer}tr.orow:hover td{background:#171d25}
 tr.odet td{background:#0f1318;padding:10px 12px}
 .odet .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1055,16 +1056,29 @@ function filteredOrders(){
   const st = $('#oStatus').value, k = $('#oKind').value;
   return ORDERS.filter(r => (!st || r.status === st) && (!k || r.kind === k));
 }
-const pnlTxt = v => v == null ? '' : `<span class="pnl ${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${(+v).toFixed(2)}</span>`;
+const pnlTxt = (v, pct) => v == null ? '' : `<span class="pnl ${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${(+v).toFixed(2)}` +
+  (pct == null ? '' : ` <small>(${pct > 0 ? '+' : ''}${pct.toFixed(2)}%)</small>`) + '</span>';
+// cost of the closed part of the position, from the order itself: P&L = (exit - entry) x qty x multiplier
+function pnlBasis(r){
+  if (r.pnl == null || r.price == null || r.legs || r.position_before == null) return null;
+  const b = +r.position_before, a = +r.position_after, px = +r.price;
+  const closed = (a === 0 || a * b < 0) ? Math.abs(b) : Math.abs(b) - Math.abs(a);
+  const mult = r.asset === 'option' ? 100 : 1;
+  const basis = b > 0 ? px * closed * mult - r.pnl : px * closed * mult + r.pnl;
+  return closed > 0 && basis > 0 ? basis : null;
+}
+const pnlPct = r => { const k = pnlBasis(r); return k ? r.pnl / k * 100 : null; };
 function renderOrders(){
   const rows = filteredOrders(), all = ORDERS;
   const sent = all.filter(r => r.status === 'sent' || r.status === 'failed' || r.status === 'no_webhook');
   const pnl = all.reduce((t, r) => t + (r.pnl || 0), 0), closes = all.filter(r => r.pnl != null);
   const wins = closes.filter(r => r.pnl > 0).length;
+  const priced = closes.filter(r => pnlBasis(r)), basisSum = priced.reduce((t, r) => t + pnlBasis(r), 0);
+  const totPct = basisSum ? priced.reduce((t, r) => t + r.pnl, 0) / basisSum * 100 : null;
   $('#oStats').innerHTML = [
     ['Orders', sent.length], ['Entries', all.filter(r => r.kind === 'entry' && r.status !== 'skipped').length],
     ['Exits', all.filter(r => (r.kind === 'exit' || r.kind === 'reverse') && r.status !== 'skipped').length],
-    ['Realized P&L', pnlTxt(pnl) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
+    ['Realized P&L', pnlTxt(pnl, totPct) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
     ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span>${v}</div>`).join('');
   if (!rows.length) {
@@ -1080,7 +1094,7 @@ function renderOrders(){
       <td>${r.kind ? `<span class="kind ${esc(r.kind)}">${esc(r.kind.toUpperCase())}</span>` : ''}</td>
       <td><span class="badge ${cls}">${esc(act)}</span></td>
       <td class="mono">${esc(r.symbol)}${r.legs ? ` <span style="color:var(--dim)">(${r.legs.length} legs)</span>` : ''}</td>
-      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td><td class="mono">${pnlTxt(r.pnl)}</td>
+      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td><td class="mono">${pnlTxt(r.pnl, pnlPct(r))}</td>
       <td class="mono">${esc(pos)}</td><td><span class="ost ${esc(r.status || '')}">${esc((r.status || '').replace('_', ' ').toUpperCase())}</span></td>
       <td style="color:var(--muted);font-size:12px">${esc(ORIGIN[r.origin] || r.origin || '')}</td></tr>
       <tr class="odet" data-for="${r.id}" ${OPEN_DET.has(String(r.id)) ? '' : 'hidden'}><td colspan="11"><div class="grid2">
@@ -1098,9 +1112,9 @@ function renderOrders(){
 function exportOrdersCsv(){
   const rows = filteredOrders();
   if (!rows.length) { toast('No orders to export'); return; }
-  const cols = ['time_myt','strategy','type','action','symbol','qty','price','pnl','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
+  const cols = ['time_myt','strategy','type','action','symbol','qty','price','pnl','pnl_pct','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.strategy_name, r.kind, r.action, r.symbol, r.qty, r.price, r.pnl,
+  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.strategy_name, r.kind, r.action, r.symbol, r.qty, r.price, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
     r.position_before, r.position_after, r.status, r.origin, r.reason, r.order_type,
     (r.legs || []).map(l => `${l.side} ${l.ratio_qty || 1}x ${l.symbol}`).join(' | '), r.bar_time,
     (r.deliveries || []).map(d => d.status ?? 'ERR').join(' | '), r.payload].map(q).join(',')));
