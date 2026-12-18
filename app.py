@@ -48,7 +48,7 @@ _load_env(BASE / ".env")
 
 import requests  # noqa: E402
 
-from engine import SOURCES, TF_SECONDS, hot_symbols  # noqa: E402
+from engine import REGULAR_HOURS_SOURCES, SOURCES, TF_SECONDS, hot_symbols, us_regular_hours  # noqa: E402
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8090"))
@@ -621,8 +621,11 @@ def scheduler_loop():
     while True:
         try:
             now = time.time()
-            for r in db_exec("SELECT id, timeframe FROM strategies WHERE enabled IN (1, 2)"):
+            open_now = us_regular_hours(close_grace_min=10)   # the 3:55 PM candle closes at 4:00 PM
+            for r in db_exec("SELECT id, timeframe, source FROM strategies WHERE enabled IN (1, 2)"):
                 sid = r["id"]
+                if r["source"] in REGULAR_HOURS_SOURCES and not open_now:
+                    continue   # no new candles outside 9:30 AM-4:00 PM New York: don't load the shared Tiger service
                 # check at least every 15 min, so session-aligned bars (stocks 1h/4h/1d) are caught
                 step = min(TF_SECONDS.get(r["timeframe"], 300), 900)
                 slot = int(now // step * step)

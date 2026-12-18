@@ -20,6 +20,7 @@ import math
 import os
 import re
 import sys
+import time
 import traceback
 from datetime import date, datetime, timedelta, timezone
 
@@ -74,8 +75,17 @@ def _alpaca_headers() -> dict:
     return {"APCA-API-KEY-ID": k, "APCA-API-SECRET-KEY": s} if k and s else {}
 
 
-def _get(url, params=None, headers=None):
-    r = HTTP.get(url, params=params, headers=headers or {}, timeout=20)
+def _get(url, params=None, headers=None, retries=0):
+    """GET JSON. With retries, a timed-out or dropped request is tried again after 2 s (first wait 15 s, then 20 s)."""
+    for attempt in range(retries + 1):
+        try:
+            r = HTTP.get(url, params=params, headers=headers or {},
+                         timeout=(5, 15) if attempt < retries else (5, 20))
+            break
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt >= retries:
+                raise
+            time.sleep(2)
     if r.status_code >= 400:
         raise RuntimeError(f"GET {url} -> HTTP {r.status_code}: {r.text[:300]}")
     return r.json()
@@ -159,7 +169,7 @@ def fetch_alpaca(kind: str, symbol: str, tf: str, limit: int) -> pd.DataFrame:
 def _tiger_get(path: str, params: dict) -> dict:
     if not TIGER_BARS:
         raise RuntimeError("TIGER_BARS_URL is not set (Tiger data is not set up on this server)")
-    return _get(f"{TIGER_BARS}{path}", params)
+    return _get(f"{TIGER_BARS}{path}", params, retries=1)   # the shared Tiger service is sometimes slow
 
 
 def _tiger_frame(data: dict) -> pd.DataFrame:
@@ -309,6 +319,17 @@ def et_today() -> date:
     return datetime.now(NY).date()
 
 
+# Sources whose data only covers US regular hours (9:30 AM-4:00 PM New York, Monday-Friday)
+REGULAR_HOURS_SOURCES = {"tiger_stock", "tiger_option", "tiger_option_auto"}
+
+
+def us_regular_hours(now: datetime | None = None, close_grace_min: int = 0) -> bool:
+    """True from 9:30 AM to 4:00 PM New York time (+ close_grace_min), Monday to Friday. Holidays not checked."""
+    t = (now or datetime.now(timezone.utc)).astimezone(NY)
+    m = t.hour * 60 + t.minute
+    return t.weekday() < 5 and 570 <= m < 960 + close_grace_min
+
+
 def _tiger_option_chain(underlying, type=None, expiration=None, expiration_gte=None,
                         expiration_lte=None, strike_gte=None, strike_lte=None, max_expiries=3) -> list[dict]:
     """The same list as the Alpaca chain, from Tiger: the nearest `max_expiries` expiries inside the window."""
@@ -428,6 +449,10 @@ def resolve_auto_contract(job: dict, allow_pick: bool = True) -> dict:
         all(cur.get(k) == v for k, v in want.items())
         and str(cur.get("expiry") or "") >= today
         and (roll == "expiry" or cur.get("picked_on") == today)))
+    if not keep and allow_pick and not us_regular_hours():
+        if not cur:   # options only trade 9:30 AM-4:00 PM New York: pick once they do
+            raise RuntimeError("Waiting for the option market to open (9:30 AM New York time) to pick a contract")
+        keep = True   # keep the last contract until the market opens
     if not keep and allow_pick:
         under = fetch_candles(a["stock"], underlying, job["timeframe"], 5)
         if under.empty:
