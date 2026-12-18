@@ -113,10 +113,10 @@ def db_exec(sql, args=(), one=False):
 
 
 MIGRATIONS = {
-    "strategies": [("avg_price", "REAL")],
+    "strategies": [("avg_price", "REAL"), ("fees", "TEXT")],
     "signals": [("kind", "TEXT"), ("status", "TEXT"), ("reason", "TEXT"), ("position_before", "REAL"),
                 ("position_after", "REAL"), ("pnl", "REAL"), ("order_type", "TEXT"), ("legs", "TEXT"),
-                ("origin", "TEXT"), ("asset", "TEXT")],
+                ("origin", "TEXT"), ("asset", "TEXT"), ("fee", "REAL")],
 }
 
 
@@ -136,7 +136,7 @@ def init_db():
 
 def row_out(r: dict) -> dict:
     r = dict(r)
-    for k in ("params", "headers", "state"):
+    for k in ("params", "headers", "state", "fees"):
         try:
             r[k] = json.loads(r.get(k) or "{}")
         except ValueError:
@@ -190,6 +190,49 @@ def check_code(code: str):
     return code
 
 
+FEE_KEYS = ("per_order", "per_unit", "pct", "min")
+
+
+def clean_fees(f) -> dict:
+    """Trading fees for a strategy: $ per order, $ per share/contract, % of trade value, minimum $ per order."""
+    if not f:
+        return {}
+    if not isinstance(f, dict):
+        raise ApiError(400, "Fees must be a JSON object")
+    out = {}
+    for k in FEE_KEYS:
+        v = f.get(k)
+        if v in (None, ""):
+            continue
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise ApiError(400, f"Fee {k} must be a number")
+        if v < 0 or v != v:
+            raise ApiError(400, f"Fee {k} cannot be negative")
+        if v:
+            out[k] = v
+    return out
+
+
+def order_fee(fees: dict, sig: dict):
+    """Fee for one order: per_order + per_unit x shares (or contracts) + pct% of value, at least `min`."""
+    if not fees:
+        return None
+    q = abs(_f(sig.get("qty")) or 0)
+    if not q:
+        return None
+    legs = sig.get("legs") or []
+    option = bool(legs) or sig.get("asset") == "option"
+    units = q * sum(int(l.get("ratio_qty", 1) or 1) for l in legs) if legs else q
+    px = abs(_f(sig.get("price")) or 0)
+    value = px * q * (100 if option else 1)
+    fee = fees.get("per_order", 0) + fees.get("per_unit", 0) * units + fees.get("pct", 0) / 100 * value
+    if fee and fees.get("min"):
+        fee = max(fee, fees["min"])
+    return round(fee, 4) if fee else None
+
+
 def clean_strategy(b: dict) -> dict:
     if not isinstance(b, dict):
         raise ApiError(400, "JSON object expected")
@@ -205,6 +248,7 @@ def clean_strategy(b: dict) -> dict:
         "headers": b.get("headers") or {},
         "payload_template": str(b.get("payload_template") or ""),
         "enabled": bool(b.get("enabled")),
+        "fees": clean_fees(b.get("fees")),
     }
     s["code"] = check_code(s["code"])
     if s["source"] not in SOURCES:
@@ -383,6 +427,34 @@ def realized(sig: dict, before: float, after: float, avg):
     return (None if after == 0 else (px if after * before < 0 else avg)), pnl
 
 
+def realized_net(sig: dict, before: float, after: float, avg, fee, entry_fee=None):
+    """realized() with fees: the opening part's fee goes into the average cost, the closing part's is
+    taken off the P&L. Multi-leg: the close's P&L loses its own fee and the opening order's (entry_fee)."""
+    if not fee:
+        return realized(sig, before, after, avg)
+    if sig.get("legs"):
+        new_avg, pnl = realized(sig, before, after, avg)
+        if pnl is not None:
+            pnl = round(pnl - fee - (entry_fee or 0), 4)
+        return new_avg, pnl
+    px = _f(sig.get("price"))
+    if px is None or abs(after - before) < 1e-12:
+        return realized(sig, before, after, avg)
+    mult = 100 if sig.get("asset") == "option" else 1
+    reducing = before != 0 and not (after * before > 0 and abs(after) > abs(before))
+    closed = (abs(before) if (after == 0 or after * before < 0) else abs(before) - abs(after)) if reducing else 0.0
+    opened = abs(after) if (before == 0 or after * before < 0) else (abs(after) - abs(before) if not reducing else 0.0)
+    fee_close = fee * closed / (closed + opened)
+    fee_open = fee - fee_close
+    px_open = px + (fee_open / (opened * mult) if opened else 0) * (1 if after > 0 else -1)   # cost incl. fee
+    if not reducing:                                         # opening / adding
+        if before == 0 or avg is None:
+            return px_open, None
+        return (avg * abs(before) + px_open * opened) / abs(after), None
+    pnl = None if avg is None else round((px - avg) * closed * (1 if before > 0 else -1) * mult - fee_close, 4)
+    return (None if after == 0 else (px_open if after * before < 0 else avg)), pnl
+
+
 def record_order(s, sig, bar_time, idx, origin, pos_before, avg, urls, blocked=False):
     """Send one signal to the webhook(s) (unless blocked) and store it as an order record."""
     from engine import apply_position
@@ -392,21 +464,27 @@ def record_order(s, sig, bar_time, idx, origin, pos_before, avg, urls, blocked=F
     body = build_body(s, signal_vars(s, sig, bar_time, idx))
     if blocked:
         dl, status = [], "skipped"
-        new_avg, pnl = avg, None
+        new_avg, pnl, fee = avg, None, None
     else:
         dl = deliver(urls, body, s["headers"]) if urls else []
         status = "sent" if dl and all(d["ok"] for d in dl) else ("no_webhook" if not urls else "failed")
-        new_avg, pnl = realized(sig, pos_before, pos_after, avg)
+        fee = order_fee(s.get("fees") or {}, sig)
+        entry_fee = None
+        if fee and sig.get("legs") and sig.get("action") == "close":   # a spread's opening fee, from its open order
+            r = db_exec("SELECT fee FROM signals WHERE strategy_id=? AND legs IS NOT NULL AND action='open' "
+                        "AND status!='skipped' ORDER BY id DESC LIMIT 1", (s["id"],), one=True)
+            entry_fee = (r or {}).get("fee")
+        new_avg, pnl = realized_net(sig, pos_before, pos_after, avg, fee, entry_fee)
     order_type = "mleg" if sig.get("legs") else ("limit" if sig.get("limit_price") is not None else "market")
     reason = sig.get("reason") or sig.get("skip_reason") or sig.get("comment") or sig.get("note")
     db_exec("INSERT INTO signals(strategy_id,strategy_name,created_at,bar_time,action,symbol,qty,price,payload,deliveries,ok,"
-            "kind,status,reason,position_before,position_after,pnl,order_type,legs,origin,asset)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "kind,status,reason,position_before,position_after,pnl,order_type,legs,origin,asset,fee)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (s["id"], s["name"], now_iso(), bar_time, sig.get("action"), str(sig.get("symbol")), str(sig.get("qty")),
              _f(sig.get("price")), body, json.dumps(dl), int(status == "sent"), kind, status, reason,
              pos_before, pos_after if not blocked else hypo_after, pnl, order_type,
              json.dumps(sig.get("legs")) if sig.get("legs") else None, origin,
-             sig.get("asset") or SOURCES.get(s["source"], {}).get("asset")))
+             sig.get("asset") or SOURCES.get(s["source"], {}).get("asset"), fee))
     log(f"#{s['id']} {s['name']}: [{origin}] {status.upper()} {kind} {sig.get('action')} {sig.get('symbol')} "
         f"x{sig.get('qty')}" + (f" pnl {pnl:+.2f}" if pnl is not None else "") +
         ("" if blocked else " -> " + (", ".join(str(d["status"]) for d in dl) or "no webhook")))
@@ -577,10 +655,10 @@ def api_create(_h, b, _q):
     s = clean_strategy(b)
     ts = now_iso()
     sid = db_exec("INSERT INTO strategies(name,code,source,symbol,timeframe,lookback,params,webhooks,headers,"
-                  "payload_template,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  "payload_template,enabled,fees,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"],
                    json.dumps(s["params"]), s["webhooks"], json.dumps(s["headers"]), s["payload_template"],
-                   int(s["enabled"]), ts, ts))
+                   int(s["enabled"]), json.dumps(s["fees"]), ts, ts))
     return get_strategy(sid)
 
 
@@ -592,9 +670,9 @@ def api_update(_h, b, _q, sid):
     # changing the market means old state / bar pointer no longer apply
     market_changed = any(old[k] != s[k] for k in ("source", "symbol", "timeframe"))
     db_exec("UPDATE strategies SET name=?,code=?,source=?,symbol=?,timeframe=?,lookback=?,params=?,webhooks=?,"
-            "headers=?,payload_template=?,updated_at=? WHERE id=?",
+            "headers=?,payload_template=?,fees=?,updated_at=? WHERE id=?",
             (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"], json.dumps(s["params"]),
-             s["webhooks"], json.dumps(s["headers"]), s["payload_template"], now_iso(), sid))
+             s["webhooks"], json.dumps(s["headers"]), s["payload_template"], json.dumps(s["fees"]), now_iso(), sid))
     if market_changed:
         if has_open_position(old):
             raise ApiError(409, "Stop the strategy (closing its positions) before changing source, symbol or timeframe.")

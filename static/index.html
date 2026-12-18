@@ -67,6 +67,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .grid{display:grid;gap:10px}
 .g6{grid-template-columns:2fr 1.6fr 1.2fr .8fr .8fr auto}
+.g4f{grid-template-columns:repeat(4,minmax(0,190px))}
+.fees-h{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.fees-h small{text-transform:none;letter-spacing:0;color:var(--dim)}
 .g2{grid-template-columns:1fr 1fr}
 .toggle{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;padding-top:20px;white-space:nowrap}
 .toggle input{display:none}
@@ -178,7 +181,7 @@ tr.odet td{background:#0f1318;padding:10px 12px}
 .btn.halt{background:var(--down);border-color:var(--down);color:#1a0606;font-weight:600}
 .toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--line2);padding:10px 14px;border-radius:7px;z-index:50;max-width:420px;font-size:13px;box-shadow:0 8px 30px #0008;display:none}
 .toast.bad{border-color:var(--down)}.toast.good{border-color:var(--up)}
-@media (max-width:1000px){.g6{grid-template-columns:1fr 1fr}.toggle{padding-top:0}}
+@media (max-width:1000px){.g6,.g4f{grid-template-columns:1fr 1fr}.toggle{padding-top:0}}
 @media (max-width:760px){
   .layout{grid-template-columns:1fr}
   aside{border-right:0;border-bottom:1px solid var(--line)}
@@ -234,7 +237,7 @@ tr.odet td{background:#0f1318;padding:10px 12px}
       <thead><tr><th>Time (MYT)</th><th>Strategy</th><th>Type</th><th>Action</th><th>Symbol</th><th>Qty</th><th>Price</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr></thead>
       <tbody id="hist"><tr><td colspan="11" class="empty">No orders yet.</td></tr></tbody>
     </table></div>
-    <div class="hint">Every signal is recorded as an order: sent, failed, or skipped while paused. P&amp;L is realized profit from the signal prices (average-cost; options ×100), before fees and slippage — your broker's fills may differ.</div>
+    <div class="hint">Every signal is recorded as an order: sent, failed, or skipped while paused. P&amp;L is realized profit from the signal prices (average-cost; options ×100), after the fees set on the strategy (the entry fee is part of the cost) and before slippage — your broker's fills may differ.</div>
   </section>
 
   <section class="card builder" id="builder" hidden>
@@ -266,6 +269,13 @@ tr.odet td{background:#0f1318;padding:10px 12px}
       <div><label>Timeframe</label><select id="f_timeframe"></select></div>
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
+    </div>
+    <div class="fees-h">Fees per trade <small>(optional, in the order's currency; P&amp;L in Order records is after fees)</small></div>
+    <div class="grid g4f">
+      <div><label>Per order</label><input id="fee_per_order" type="number" min="0" step="any" placeholder="0"></div>
+      <div><label>Per share / contract</label><input id="fee_per_unit" type="number" min="0" step="any" placeholder="0"></div>
+      <div><label>% of trade value</label><input id="fee_pct" type="number" min="0" step="any" placeholder="0"></div>
+      <div><label>Minimum per order</label><input id="fee_min" type="number" min="0" step="any" placeholder="0"></div>
     </div>
     <div class="hint" id="autoOptHint" hidden style="margin-top:10px">Auto contract: put the underlying in Symbol (e.g. TQQQ). The hub picks the contract and
       runs your strategy on its candles. Choose it in Params: <code>"option_side": "call"</code> or <code>"put"</code>,
@@ -766,7 +776,18 @@ function readForm(){
   return {name: $('#f_name').value, source: $('#f_source').value, symbol: $('#f_symbol').value,
           timeframe: $('#f_timeframe').value, lookback: +$('#f_lookback').value || 300,
           enabled: $('#f_enabled').checked, code: editor.get(), params, headers,
-          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value};
+          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value, fees: readFees()};
+}
+const FEE_KEYS = ['per_order', 'per_unit', 'pct', 'min'];
+function readFees(){
+  const f = {};
+  for (const k of FEE_KEYS) {
+    const v = $('#fee_' + k).value.trim();
+    if (v === '') continue;
+    if (!(+v >= 0)) throw new Error('Fees must be numbers of 0 or more');
+    if (+v) f[k] = +v;
+  }
+  return f;
 }
 function fillForm(s){
   $('#f_name').value = s.name || ''; $('#f_source').value = s.source || 'binance_spot';
@@ -775,6 +796,7 @@ function fillForm(s){
   $('#f_params').value = JSON.stringify(s.params || {}, null, 2);
   $('#f_headers').value = JSON.stringify(s.headers || {}, null, 2);
   $('#f_webhooks').value = s.webhooks || ''; $('#f_template').value = s.payload_template || '';
+  for (const k of FEE_KEYS) $('#fee_' + k).value = (s.fees || {})[k] ?? '';
   editor.set(s.code || '');
   updateSymbolHint();
 }
@@ -915,7 +937,7 @@ function select(id){
 }
 function newDraft(ex){
   CUR = null; BCFG = null; lastGenerated = ''; renderBuilder();
-  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:''} :
+  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:'', fees:{}} :
     {name:'', source:'binance_spot', symbol:'BTCUSDT', timeframe:'5m', params:{qty:1},
      code:'def on_bar(df, ctx):\n    # return "buy", "sell", a dict, a list of dicts, or None\n    return None\n'});
   loadList(); loadHistory();
@@ -1056,7 +1078,7 @@ function filteredOrders(){
   const st = $('#oStatus').value, k = $('#oKind').value;
   return ORDERS.filter(r => (!st || r.status === st) && (!k || r.kind === k));
 }
-const pnlTxt = (v, pct) => v == null ? '' : `<span class="pnl ${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${(+v).toFixed(2)}` +
+const pnlTxt = (v, pct, tip) => v == null ? '' : `<span class="pnl ${v > 0 ? 'up' : v < 0 ? 'dn' : ''}"${tip ? ` title="${esc(tip)}"` : ''}>${v > 0 ? '+' : ''}${(+v).toFixed(2)}` +
   (pct == null ? '' : ` <small>(${pct > 0 ? '+' : ''}${pct.toFixed(2)}%)</small>`) + '</span>';
 // cost of the closed part of the position, from the order itself: P&L = (exit - entry) x qty x multiplier
 function pnlBasis(r){
@@ -1064,7 +1086,8 @@ function pnlBasis(r){
   const b = +r.position_before, a = +r.position_after, px = +r.price;
   const closed = (a === 0 || a * b < 0) ? Math.abs(b) : Math.abs(b) - Math.abs(a);
   const mult = r.asset === 'option' ? 100 : 1;
-  const basis = b > 0 ? px * closed * mult - r.pnl : px * closed * mult + r.pnl;
+  const feeClose = r.fee ? r.fee * closed / Math.abs(a - b) : 0;   // P&L is after fees; the entry fee is in the cost
+  const basis = b > 0 ? px * closed * mult - r.pnl - feeClose : px * closed * mult + r.pnl + feeClose;
   return closed > 0 && basis > 0 ? basis : null;
 }
 const pnlPct = r => { const k = pnlBasis(r); return k ? r.pnl / k * 100 : null; };
@@ -1079,6 +1102,7 @@ function renderOrders(){
     ['Orders', sent.length], ['Entries', all.filter(r => r.kind === 'entry' && r.status !== 'skipped').length],
     ['Exits', all.filter(r => (r.kind === 'exit' || r.kind === 'reverse') && r.status !== 'skipped').length],
     ['Realized P&L', pnlTxt(pnl, totPct) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
+    ['Fees', (() => { const f = all.filter(r => r.status !== 'skipped').reduce((t, r) => t + (r.fee || 0), 0); return f ? f.toFixed(2) : '—'; })()],
     ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span>${v}</div>`).join('');
   if (!rows.length) {
@@ -1094,7 +1118,7 @@ function renderOrders(){
       <td>${r.kind ? `<span class="kind ${esc(r.kind)}">${esc(r.kind.toUpperCase())}</span>` : ''}</td>
       <td><span class="badge ${cls}">${esc(act)}</span></td>
       <td class="mono">${esc(r.symbol)}${r.legs ? ` <span style="color:var(--dim)">(${r.legs.length} legs)</span>` : ''}</td>
-      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td><td class="mono">${pnlTxt(r.pnl, pnlPct(r))}</td>
+      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td><td class="mono">${pnlTxt(r.pnl, pnlPct(r), r.fee ? 'after fees' : '')}${r.fee ? `<br><small style="color:var(--dim)">fee ${fmtN(+r.fee.toFixed(2))}</small>` : ''}</td>
       <td class="mono">${esc(pos)}</td><td><span class="ost ${esc(r.status || '')}">${esc((r.status || '').replace('_', ' ').toUpperCase())}</span></td>
       <td style="color:var(--muted);font-size:12px">${esc(ORIGIN[r.origin] || r.origin || '')}</td></tr>
       <tr class="odet" data-for="${r.id}" ${OPEN_DET.has(String(r.id)) ? '' : 'hidden'}><td colspan="11"><div class="grid2">
@@ -1112,9 +1136,9 @@ function renderOrders(){
 function exportOrdersCsv(){
   const rows = filteredOrders();
   if (!rows.length) { toast('No orders to export'); return; }
-  const cols = ['time_myt','strategy','type','action','symbol','qty','price','pnl','pnl_pct','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
+  const cols = ['time_myt','strategy','type','action','symbol','qty','price','fee','pnl','pnl_pct','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.strategy_name, r.kind, r.action, r.symbol, r.qty, r.price, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
+  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.strategy_name, r.kind, r.action, r.symbol, r.qty, r.price, r.fee, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
     r.position_before, r.position_after, r.status, r.origin, r.reason, r.order_type,
     (r.legs || []).map(l => `${l.side} ${l.ratio_qty || 1}x ${l.symbol}`).join(' | '), r.bar_time,
     (r.deliveries || []).map(d => d.status ?? 'ERR').join(' | '), r.payload].map(q).join(',')));

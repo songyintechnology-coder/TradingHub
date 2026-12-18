@@ -148,6 +148,14 @@ The contract never changes while a position is open. It is kept in `ctx.state["a
 `ctx.contract` (symbol, strike, expiry, type) and `ctx.symbol`, and the stock as `ctx.underlying`. Signals default to
 that contract with `asset: "option"` and the option's price, and P&L counts ×100. Options only trade 9:30 AM–4:00 PM New York time.
 
+## Fees
+
+Each strategy has optional **Fees per trade** (Strategy card): $ per order, $ per share or contract, % of trade value
+(options ×100) and a minimum per order. Every order the hub sends gets its fee: `per order + per unit × qty + % × value`,
+raised to the minimum. In Order records the entry fee is added to the position's cost and the exit fee is taken off,
+so P&L and P&L % are after fees (a spread's close also pays its opening order's fee). Fees apply to orders from the
+time they are set; replays don't include them.
+
 ## Option strategy builder
 
 Pick a strategy in the sidebar under **Option strategy builder** and the script and Params are written for you:
