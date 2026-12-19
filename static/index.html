@@ -6,7 +6,7 @@
 <title>Trading Hub</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2024%2024%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22f%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23f5c76a%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23d9892b%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20rx%3D%226%22%20fill%3D%22url%28%23f%29%22/%3E%3Cg%20stroke%3D%22%231a1306%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%226.5%22%20y1%3D%229%22%20x2%3D%226.5%22%20y2%3D%2218%22/%3E%3Cline%20x1%3D%2212%22%20y1%3D%226.5%22%20x2%3D%2212%22%20y2%3D%2215.5%22/%3E%3Cline%20x1%3D%2217.5%22%20y1%3D%224.5%22%20x2%3D%2217.5%22%20y2%3D%2212.5%22/%3E%3C/g%3E%3Crect%20x%3D%225%22%20y%3D%2211%22%20width%3D%223%22%20height%3D%225%22%20rx%3D%22.6%22%20fill%3D%22%231a1306%22/%3E%3Crect%20x%3D%2210.5%22%20y%3D%228.5%22%20width%3D%223%22%20height%3D%225%22%20rx%3D%22.6%22%20fill%3D%22%231a1306%22%20fill-opacity%3D%22.55%22/%3E%3Crect%20x%3D%2216%22%20y%3D%226%22%20width%3D%223%22%20height%3D%224.5%22%20rx%3D%22.6%22%20fill%3D%22%231a1306%22/%3E%3Cpath%20d%3D%22M4%2020%20L9.5%2015.5%20L13.5%2017%20L20%2010.5%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-opacity%3D%22.9%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
@@ -190,6 +190,119 @@ tr.odet td{background:#0f1318;padding:10px 12px}
   .g2{grid-template-columns:1fr}
   header{padding:10px 16px}
   .brand small{display:none}
+}
+
+/* ===== Light theme: white page, black sidebar, yellow accent, soft rounded cards ===== */
+:root{
+  --bg:#ffffff; --panel:#f3f3f0; --panel2:#ffffff; --line:#e7e7e2; --line2:#d8d8d2;
+  --text:#121212; --muted:#6b6b66; --dim:#9b9b95;
+  --accent:#ffe100; --accent-ink:#121212;
+  --up:#16a34a; --down:#dc2626; --info:#2563eb; --warn:#b45309;
+  --side:#111111; --side2:#1c1c1c; --side-line:#2b2b2b; --side-text:#f5f5f5; --side-muted:#9a9a9a;
+  --sans:'Jost',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --r:16px;
+}
+html,body{font:15px/1.5 var(--sans)}
+header{background:#fff;border-bottom:1px solid var(--line);padding:0 18px 0 0;min-height:60px}
+.brand{background:var(--side);color:#fff;align-self:stretch;width:270px;padding:0 18px;font-family:var(--sans);font-size:19px;font-weight:700;letter-spacing:0}
+.brand .mark{width:30px;height:30px;filter:none}
+.brand small{display:none}
+.chip{background:#fff;border-color:var(--line2);color:var(--muted);font-size:12px;padding:4px 10px}
+.chip.ok{color:var(--up);border-color:#bfe5cc;background:#f0fbf4}
+.chip.warn{color:var(--warn);border-color:#f3d9a4;background:#fff8e8}
+.chip.bad{color:var(--down);border-color:#f5c2c2;background:#fff3f3}
+.layout{grid-template-columns:270px minmax(0,1fr);min-height:calc(100vh - 61px)}
+aside{background:var(--side);color:var(--side-text);border-right:0;padding:16px 14px}
+aside label{color:var(--side-muted)}
+aside select,aside input{background:var(--side2);border-color:var(--side-line);color:var(--side-text)}
+aside .btn.primary{border-radius:12px;padding:10px 12px;font-size:15px}
+aside h2,aside .empty{color:var(--side-muted)}
+.sitem{background:var(--side2);border:1px solid var(--side-line);border-radius:12px;color:var(--side-text)}
+.sitem:hover{border-color:#444}
+.sitem .sub{color:var(--side-muted)}
+.sitem.active{background:var(--accent);border-color:var(--accent);box-shadow:none;color:#121212}
+.sitem.active .sub{color:#4a4a35}
+.sitem.active .st-live,.sitem.active .st-error,.sitem.active .st-paused,.sitem.active .st-stopped{color:#121212;font-weight:600}
+.sitem .st-error{color:#facc15}
+.pbtn{background:#262626;border-color:#3a3a3a}
+.sitem.active .pbtn{background:#fff;border-color:#e8d300}
+.pbtn.play:hover{background:#0f2a1a}.pbtn.pause:hover{background:#0f1d33}.pbtn.stop:hover{background:#2a1111}
+.sitem.active .pbtn:hover{background:#f5f5f5}
+main{padding:20px 24px 60px;gap:16px}
+h2{font-size:19px;text-transform:none;letter-spacing:0;color:var(--text);font-weight:600;margin:0 0 12px}
+.card{background:var(--panel);border:0;border-radius:var(--r);padding:18px 20px}
+#statusCard{padding:14px 20px}
+label{font-size:13px;color:var(--muted)}
+input,select,textarea{background:#fff;border:1px solid var(--line2);border-radius:10px;padding:8px 11px}
+input:focus,select:focus,textarea:focus{border-color:#121212;box-shadow:0 0 0 3px #ffe10055}
+.btn{background:#fff;border:1px solid var(--line2);border-radius:999px;padding:8px 16px;font-weight:500}
+.btn:hover{border-color:#121212}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#121212;font-weight:600}
+.btn.primary:hover{background:#f5d800;border-color:#f5d800}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 12px;font-size:13px}
+.btn.hold{color:#fff}.btn.go{color:#fff}.btn.halt{color:#fff}
+.toggle .sw{background:#d4d4cf}.toggle .sw::after{background:#fff;box-shadow:0 1px 2px #0003}
+.fees-h,.bsec{color:var(--muted)}
+.bsec{color:#8a6d00}
+.hint{color:var(--muted)}
+.editor-wrap{border:0;border-radius:12px}
+.CodeMirror{border-radius:12px}
+pre{border:0;border-radius:12px;color:#d9e0e8}
+details.help summary{color:var(--muted)}
+.actions{background:linear-gradient(transparent,#fff 35%);padding:16px 0 6px}
+.status{font-size:12.5px}
+.pill{background:#fff;border-color:var(--line2)}
+.pill.live{color:var(--up);border-color:#bfe5cc;background:#f0fbf4}
+.pill.error{color:var(--warn);border-color:#f3d9a4;background:#fff8e8}
+.pill.paused{color:var(--info);border-color:#c7d7fb;background:#f2f6ff}
+.pill.stopped{color:var(--down);border-color:#f5c2c2;background:#fff3f3}
+.dot.error{background:#eab308;box-shadow:0 0 0 3px #eab30833}
+.tabs{border-bottom-color:var(--line2)}
+.tab.active{color:var(--text);border-color:#121212;font-weight:600}
+.out-msg{background:#fff;border-color:var(--line)}
+.out-msg.ok{border-color:#bfe5cc}.out-msg.bad{border-color:#f5c2c2;color:var(--down)}
+.stats{gap:12px}
+.stat{background:#fff;border:0;border-radius:14px;padding:12px 16px;font-family:var(--sans);font-size:24px;font-weight:600;line-height:1.2;min-width:104px}
+.stat span{font-family:var(--sans);font-size:13px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);margin-bottom:4px}
+.stat .pnl{font-size:24px}.stat .pnl small{font-size:13px;font-weight:500}
+.sig{background:#fff;border-color:var(--line)}
+.badge{background:#ececE8;color:var(--text);border-radius:6px}
+.badge.buy{background:#dcf5e5;color:#15803d}.badge.sell{background:#fde4e4;color:#b91c1c}.badge.close{background:#e3ebff;color:#1d4ed8}
+.kind{border-radius:6px}
+.kind.entry{background:#dcf5e5;color:#15803d}.kind.exit{background:#e3ebff;color:#1d4ed8}
+.kind.reverse{background:#fff4c2;color:#8a6d00}.kind.signal{background:#ececE8;color:var(--muted)}
+.ost.no_webhook{color:var(--warn)}.ost.skipped{color:var(--dim)}
+.tbl-wrap{background:#fff;border-radius:12px;padding:2px 8px}
+th{font-size:12px;color:var(--muted);letter-spacing:.04em}
+th,td{border-bottom-color:var(--line)}
+tr.orow:hover td{background:#fafaf6}
+tr.odet td{background:#f7f7f3}
+.seg{border-color:var(--line2);border-radius:999px;background:#fff}
+.seg button{padding:6px 14px}
+.seg button.on{background:#121212;color:#fff}
+.ohead select{border-radius:999px;padding:5px 12px}
+.ph button{border-color:var(--line2);background:#fff;border-radius:6px}
+.ph button:hover{color:#121212;border-color:#121212;background:#fffbe0}
+.builder{background:#fff9d6;border:0}
+.leg{background:#fff}
+.leg.b{color:#15803d;border-color:#bfe5cc;background:#f0fbf4}.leg.s{color:#b91c1c;border-color:#f5c2c2;background:#fff3f3}
+.hot{background:#fff;border-color:var(--line2);box-shadow:0 12px 32px #0002}
+.hot .it:hover,.hot .it.sel{background:#f5f5f0}
+.hot .note{color:#8a6d00}
+.modal-bg{background:#0006}
+.modal{background:#fff;border:0;border-radius:18px;box-shadow:0 24px 60px #0003}
+.modal.pause .ic{background:#e3ebff}.modal.play .ic{background:#dcf5e5}.modal.stop .ic{background:#fde4e4}
+.modal .mb .warn{color:var(--warn)}
+.toast{background:#fff;border-color:var(--line2);border-radius:12px;box-shadow:0 10px 30px #0002}
+@media (max-width:760px){
+  .layout{grid-template-columns:1fr}
+  header{padding:0 12px 0 0;gap:10px}
+  .brand{width:auto;font-size:16px;white-space:nowrap;padding:0 14px}
+  #clock{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .hdr-right{display:none}
+  aside{border-bottom:0}
+  main{padding:16px 14px 60px}
 }
 </style>
 </head>
@@ -1041,10 +1154,10 @@ function drawChart(bars, markers){
   const el = $('#chart');
   if (!window.LightweightCharts) { el.innerHTML = '<div class="empty">Chart library failed to load.</div>'; return; }
   if (!chart) {
-    chart = LightweightCharts.createChart(el, {height: 340, layout:{background:{color:'transparent'}, textColor:'#7f8b99', fontFamily:'IBM Plex Mono'},
+    chart = LightweightCharts.createChart(el, {height: 340, layout:{background:{color:'transparent'}, textColor:'#6b6b66', fontFamily:'IBM Plex Mono'},
       localization:{timeFormatter: t => fmtT(t * 1000)},
-      grid:{vertLines:{color:'#1c232c'}, horzLines:{color:'#1c232c'}}, rightPriceScale:{borderColor:'#252d38'},
-      timeScale:{borderColor:'#252d38', timeVisible:true, secondsVisible:false,
+      grid:{vertLines:{color:'#ecece7'}, horzLines:{color:'#ecece7'}}, rightPriceScale:{borderColor:'#e2e2dc'},
+      timeScale:{borderColor:'#e2e2dc', timeVisible:true, secondsVisible:false,
                  tickMarkFormatter:(t, type) => type <= 2 ? _fMYday.format(new Date(t * 1000)) : _fMYhm.format(new Date(t * 1000))},
       crosshair:{mode:0}});
     cseries = chart.addCandlestickSeries({upColor:'#2fbf86', downColor:'#ef5a5a', borderVisible:false, wickUpColor:'#2fbf86', wickDownColor:'#ef5a5a'});
