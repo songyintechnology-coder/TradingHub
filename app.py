@@ -228,7 +228,7 @@ def order_fee(fees: dict, sig: dict):
     px = abs(_f(sig.get("price")) or 0)
     value = px * q * (100 if option else 1)
     fee = fees.get("per_order", 0) + fees.get("per_unit", 0) * units + fees.get("pct", 0) / 100 * value
-    if fee and fees.get("min"):
+    if fees.get("min"):             # a minimum alone works as a flat fee per order
         fee = max(fee, fees["min"])
     return round(fee, 4) if fee else None
 
