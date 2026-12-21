@@ -320,8 +320,10 @@ body.side-collapsed .brand .mark{display:none}
 body.side-collapsed .side-tg{margin:0;color:#fff}
 body.side-collapsed .side-tg .chev{transform:scaleX(-1)}
 body.side-collapsed aside{padding:12px 8px;align-items:stretch}
-body.side-collapsed aside .side-x,body.side-collapsed aside .side-h,body.side-collapsed #newBtn .lbl,body.side-collapsed aside .empty{display:none}
-body.side-collapsed #newBtn{padding:6px 0;font-size:20px;line-height:1}
+body.side-collapsed aside .side-h,body.side-collapsed aside .empty{display:none}
+body.side-collapsed .side-head{justify-content:center}
+body.side-collapsed .add-btn{width:44px;height:40px}
+body.side-collapsed .addmenu{left:calc(100% + 10px);top:0;right:auto;width:270px}
 body.side-collapsed .sitem{padding:9px 0;justify-items:center}
 body.side-collapsed .sitem .sub,body.side-collapsed .sitem .pctl,body.side-collapsed .sitem .nmt{display:none}
 body.side-collapsed .sitem .ini{display:inline;font-weight:700;font-size:13px;letter-spacing:.02em}
@@ -419,6 +421,23 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 .hp-foot>span{display:inline-flex;align-items:center;gap:5px}
 .hp-note{margin:0;font-size:12px;color:var(--muted);background:var(--panel);border-radius:10px;padding:7px 10px}
 
+
+/* sidebar: "Strategies" heading with an add (+) menu */
+.side-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.side-head .side-h{margin:0;color:var(--side-text)}
+.add-btn{width:34px;height:34px;flex:none;border-radius:10px;border:0;background:var(--accent);color:#121212;display:grid;place-items:center;cursor:pointer;padding:0;transition:transform .15s}
+.add-btn svg{width:16px;height:16px;transition:transform .2s}
+.add-btn:hover{background:#f5d800}
+.add-btn:focus-visible{outline:none;box-shadow:0 0 0 3px #ffe10066}
+.add-btn[aria-expanded="true"] svg{transform:rotate(45deg)}
+.addmenu{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:50;background:#1c1c1c;border:1px solid #333;border-radius:14px;box-shadow:0 18px 40px #0008;padding:6px;max-height:min(70vh,560px);overflow:auto;display:grid;gap:1px}
+.am-h{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--side-muted);padding:10px 10px 4px}
+.am-it{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-radius:9px;color:var(--side-text);font:inherit;font-size:13.5px;padding:7px 10px;cursor:pointer}
+.am-it:hover,.am-it:focus-visible{background:#2a2a2a;outline:none}
+.am-it small{display:block;color:var(--side-muted);font-size:11.5px}
+.am-new{padding:9px 10px}
+.am-new b{font-weight:600}
+.am-ic{width:28px;height:28px;flex:none;border-radius:8px;background:var(--accent);color:#121212;display:grid;place-items:center;font-weight:700;font-size:17px}
 /* animated title in the header's free space (wide screens; the logo block shows the name otherwise) */
 .hero{display:none;grid-row:1;grid-column:2;align-self:center;min-width:0;container-type:inline-size;padding-left:6px}
 .hero-in{display:flex;align-items:center;gap:12px;min-width:0}
@@ -509,18 +528,15 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 
 <div class="layout">
 <aside>
-  <div style="display:flex;gap:6px">
-    <button class="btn primary" style="flex:1" id="newBtn" title="New strategy">+<span class="lbl"> New strategy</span></button>
+  <div class="side-head">
+    <h2 class="side-h">Strategies</h2>
+    <button class="add-btn" id="addBtn" type="button" title="Add a strategy" aria-label="Add a strategy" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <div class="addmenu" id="addMenu" role="menu" hidden>
+      <button class="am-it am-new" id="newBtn" type="button" role="menuitem"><span class="am-ic">+</span><span><b>Blank strategy</b><small>An empty on_bar to write yourself</small></span></button>
+      <div class="am-h">Start from an example</div><div id="amExamples"></div>
+      <div class="am-h">Option strategy builder</div><div id="amOptions"></div>
+    </div>
   </div>
-  <div class="side-x">
-    <label for="exampleSel">Start from an example</label>
-    <select id="exampleSel"><option value="">Choose…</option></select>
-  </div>
-  <div class="side-x">
-    <label for="optSel">Option strategy builder</label>
-    <select id="optSel"><option value="">Choose a strategy…</option></select>
-  </div>
-  <h2 class="side-h" style="margin:4px 0 0">Strategies</h2>
   <div class="slist" id="slist"><div class="empty">Nothing saved yet.</div></div>
 </aside>
 
@@ -2041,11 +2057,27 @@ function convertSymbol(){
 
 // ---------- wire up ----------
 setupEditor();
-$('#exampleSel').innerHTML += Object.entries(EXAMPLES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('');
-$('#exampleSel').onchange = e => { if (e.target.value) { newDraft(EXAMPLES[e.target.value]); e.target.value = ''; } };
-$('#newBtn').onclick = () => newDraft();
-$('#optSel').innerHTML += Object.entries(OPT_TYPES).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
-$('#optSel').onchange = e => { if (e.target.value) { startBuilder(e.target.value); e.target.value = ''; } };
+// ---- "+" next to Strategies: blank strategy, an example, or the option strategy builder ----
+$('#amExamples').innerHTML = Object.entries(EXAMPLES).map(([k, v]) =>
+  `<button class="am-it" type="button" role="menuitem" data-ex="${k}"><span>${esc(v.name)}</span></button>`).join('');
+$('#amOptions').innerHTML = Object.entries(OPT_TYPES).map(([k, v]) =>
+  `<button class="am-it" type="button" role="menuitem" data-opt="${k}"><span>${esc(v.label)}</span></button>`).join('');
+function toggleAddMenu(show){
+  const m = $('#addMenu'); show = show === undefined ? m.hidden : show;
+  m.hidden = !show; $('#addBtn').setAttribute('aria-expanded', show);
+  if (show) m.querySelector('.am-it').focus();
+}
+$('#addBtn').onclick = e => { e.stopPropagation(); toggleAddMenu(); };
+$('#addMenu').onclick = e => {
+  e.stopPropagation();
+  const b = e.target.closest('.am-it'); if (!b) return;
+  toggleAddMenu(false);
+  if (b.id === 'newBtn') newDraft();
+  else if (b.dataset.ex) newDraft(EXAMPLES[b.dataset.ex]);
+  else if (b.dataset.opt) startBuilder(b.dataset.opt);
+};
+document.addEventListener('click', () => { if (!$('#addMenu').hidden) toggleAddMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#addMenu').hidden) { toggleAddMenu(false); $('#addBtn').focus(); } });
 $('#bType').onchange = e => {
   const type = e.target.value, keep = {dte:BCFG.dte, qty:BCFG.qty};
   BCFG = {...builderDefaults(type, BCFG.trigger), ...keep};
