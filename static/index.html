@@ -417,6 +417,36 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 .hp-foot{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px}
 .hp-foot>span{display:inline-flex;align-items:center;gap:5px}
 .hp-note{margin:0;font-size:12px;color:var(--muted);background:var(--panel);border-radius:10px;padding:7px 10px}
+
+/* animated title in the header's free space (wide screens; the logo block shows the name otherwise) */
+.hero{display:none;grid-row:1;grid-column:2;align-self:center;min-width:0;container-type:inline-size;padding-left:6px}
+.hero-in{display:flex;align-items:center;gap:12px;min-width:0}
+.hero-chart{width:54px;height:30px;flex:none;overflow:visible}
+.hc-bg{fill:#121212}
+.hc-candles rect{fill:#2fbf86;transform-box:fill-box;transform-origin:50% 100%;animation:hcGrow 6s cubic-bezier(.2,.8,.2,1) infinite;animation-delay:var(--d)}
+.hc-candles rect.dn{fill:#ef5a5a}
+.hc-line{fill:none;stroke:#ffe100;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:hcDraw 6s ease-in-out infinite}
+.hc-dot{fill:#ffe100;opacity:0;animation:hcDot 6s ease-in-out infinite}
+.hc-ring{fill:none;stroke:#ffe100;stroke-width:1.4;opacity:0;transform-box:fill-box;transform-origin:center;animation:hcRing 1.6s ease-out infinite}
+@keyframes hcGrow{0%{transform:scaleY(0);opacity:0}12%{transform:scaleY(1);opacity:.55}85%{transform:scaleY(1);opacity:.55}100%{transform:scaleY(0);opacity:0}}
+@keyframes hcDraw{0%,8%{stroke-dashoffset:100}45%,88%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes hcDot{0%,42%{opacity:0}48%,88%{opacity:1}100%{opacity:0}}
+@keyframes hcRing{0%{transform:scale(1);opacity:.8}100%{transform:scale(3);opacity:0}}
+.hero-txt{display:flex;flex-direction:column;min-width:0;line-height:1.1}
+.hero-name{font-family:var(--sans);font-size:23px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;
+  background:linear-gradient(100deg,#121212 0 42%,#d9b300 50%,#121212 58% 100%);background-size:260% 100%;background-position:100% 0;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:heroIn .7s cubic-bezier(.2,.8,.2,1) both,heroShine 6s ease-in-out 1s infinite}
+.hero-tag{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;width:0;border-right:2px solid transparent;
+  animation:heroType 1.6s steps(27,end) .6s forwards,heroCaret 1s step-end 0s 4}
+@keyframes heroIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes heroShine{0%{background-position:100% 0}35%,100%{background-position:0 0}}
+@keyframes heroType{to{width:27.5ch}}
+@keyframes heroCaret{50%{border-right-color:#121212}}
+@container (max-width:400px){.hero-tag{display:none}}
+@container (max-width:215px){.hero-chart{display:none}}
+@container (max-width:140px){.hero-name{display:none}}
+@media (min-width:1320px){.hero{display:block}.brand .bname{display:none}}
+@media (prefers-reduced-motion:reduce){.hero *,.hero-chart *{animation:none!important}.hc-line{stroke-dashoffset:0}.hc-dot{opacity:1}.hc-candles rect{opacity:.55}.hero-tag{width:auto}.hero-name{color:#121212;background:none}}
 @media (max-width:1100px){.ck-ny .ck-d{display:none}}
 @media (max-width:1180px){.ck-cd{display:none}}
 @media (max-width:900px){.ck-ny{display:none}}
@@ -453,6 +483,17 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 <header>
   <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="thg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5c76a"/><stop offset="1" stop-color="#d9892b"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#thg)"/><g stroke="#1a1306" stroke-width="1.4" stroke-linecap="round"><line x1="6.5" y1="9" x2="6.5" y2="18"/><line x1="12" y1="6.5" x2="12" y2="15.5"/><line x1="17.5" y1="4.5" x2="17.5" y2="12.5"/></g><rect x="5" y="11" width="3" height="5" rx=".6" fill="#1a1306"/><rect x="10.5" y="8.5" width="3" height="5" rx=".6" fill="#1a1306" fill-opacity=".55"/><rect x="16" y="6" width="3" height="4.5" rx=".6" fill="#1a1306"/><path d="M4 20 L9.5 15.5 L13.5 17 L20 10.5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/></svg></div><span class="bname">Trading Hub <small>strategy → signal → webhook</small></span>
     <button class="side-tg" id="sideToggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="9.5" y1="4.5" x2="9.5" y2="19.5" stroke="currentColor" stroke-width="1.6"/><path class="chev" d="M15.5 9.5 L13 12 L15.5 14.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <div class="hero" aria-label="Trading Hub">
+    <div class="hero-in">
+      <svg class="hero-chart" viewBox="0 0 72 40" aria-hidden="true">
+        <rect class="hc-bg" width="72" height="40" rx="10"/>
+        <g class="hc-candles"><rect x="9" y="20" width="6" height="12" rx="1.5" style="--d:0s"/><rect x="21" y="16" width="6" height="10" rx="1.5" class="dn" style="--d:.15s"/><rect x="33" y="17" width="6" height="13" rx="1.5" style="--d:.3s"/><rect x="45" y="11" width="6" height="12" rx="1.5" style="--d:.45s"/><rect x="57" y="7" width="6" height="11" rx="1.5" style="--d:.6s"/></g>
+        <path class="hc-line" pathLength="100" d="M6 31 L18 25 L30 28 L42 18 L54 20 L66 9"/>
+        <circle class="hc-ring" cx="66" cy="9" r="3"/><circle class="hc-dot" cx="66" cy="9" r="2.2"/>
+      </svg>
+      <div class="hero-txt"><span class="hero-name">Trading Hub</span><span class="hero-tag">strategy → signal → webhook</span></div>
+    </div>
+  </div>
   <div class="tape" id="tape" aria-label="Market prices"><div class="tape-track" id="tapeTrack"><span class="tk dim">Loading prices…</span></div></div>
   <div class="clockwrap">
     <button class="clockbtn" id="clock" type="button" aria-haspopup="dialog" aria-expanded="false" title="Market clock"></button>
