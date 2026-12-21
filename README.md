@@ -148,6 +148,14 @@ The contract never changes while a position is open. It is kept in `ctx.state["a
 `ctx.contract` (symbol, strike, expiry, type) and `ctx.symbol`, and the stock as `ctx.underlying`. Signals default to
 that contract with `asset: "option"` and the option's price, and P&L counts ×100. Options only trade 9:30 AM–4:00 PM New York time.
 
+## Save, undo and history
+
+**Save** shows what will change (settings, Params key by key, and a line-by-line diff of the code) and asks first.
+Each save keeps the version it replaces (the last 30 per strategy, in the `strategy_versions` table).
+**Undo last save** puts the previous version back; **History** lists the earlier versions, with **Compare**
+(that version against the current one) and **Restore**. A restore is itself kept as a version, so it can be undone.
+Versions cover the strategy's settings and code, not its live state, position or orders.
+
 ## Fees
 
 Each strategy has optional **Fees per trade** (Strategy card): $ per order, $ per share or contract, % of trade value

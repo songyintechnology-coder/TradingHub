@@ -438,6 +438,34 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 .am-new{padding:9px 10px}
 .am-new b{font-weight:600}
 .am-ic{width:28px;height:28px;flex:none;border-radius:8px;background:var(--accent);color:#121212;display:grid;place-items:center;font-weight:700;font-size:17px}
+
+/* save confirmation, compare and history */
+.modal.wide{width:min(880px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column}
+.modal.wide .mb{padding:4px 22px 4px;overflow:auto;color:var(--text)}
+.modal .ic.sv{background:#fff4c2;color:#8a6d00}
+.dlist{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:8px 0}
+.dsec,.hv{min-width:0}
+.dsec{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.dsh{font-size:13px;margin-bottom:6px;display:flex;gap:8px;align-items:baseline}
+.dkv{font-size:13px;padding:2px 0}
+.dkv code{font-family:var(--mono);font-size:12px;background:#f1f1ed;padding:1px 5px;border-radius:5px}
+.dold{color:#b91c1c;text-decoration:line-through;text-decoration-color:#b91c1c66}
+.dnew{color:#15803d;font-weight:600}
+.dadd{color:#15803d;font-weight:600}.ddel{color:#b91c1c;font-weight:600}
+.dwrap{max-height:340px;overflow:auto;border-radius:8px;background:#fafaf7;border:1px solid var(--line)}
+.dtbl{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;line-height:1.45}
+.dtbl td{padding:0 8px;border:0;white-space:pre;vertical-align:top}
+.dtbl td.ln{width:1%;color:var(--dim);text-align:right;user-select:none;padding:0 6px}
+.dtbl .dm{display:inline-block;width:14px;color:var(--muted);user-select:none}
+.dtbl tr.da td{background:#e6f7ec}.dtbl tr.da .dm{color:#15803d}
+.dtbl tr.dd td{background:#fdecec}.dtbl tr.dd .dm{color:#b91c1c}
+.dtbl tr.dg td{background:#f1f1ed;color:var(--muted);font-family:var(--sans);font-size:11.5px;padding:2px 10px}
+.hlist{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0}
+.hv{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.hvh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.hvh small{display:block;color:var(--muted);font-size:12px}
+.hvb{display:flex;gap:6px;flex:none}
+.hvd{margin-top:8px}
 /* animated title in the header's free space (wide screens; the logo block shows the name otherwise) */
 .hero{display:none;grid-row:1;grid-column:2;align-self:center;min-width:0;container-type:inline-size;padding-left:6px}
 .hero-in{display:flex;align-items:center;gap:12px;min-width:0}
@@ -664,6 +692,8 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
     <button class="btn" id="replayBtn" title="Run bar-by-bar over the lookback window — nothing is sent">Replay history</button>
     <button class="btn" id="runBtn" title="Run live now and send any signal">Run now &amp; send</button>
     <span class="sp"></span>
+    <button class="btn ghost" id="undoBtn" title="Put back the settings and code from before the last save">Undo last save</button>
+    <button class="btn ghost" id="histBtn2" title="Earlier saves: compare or restore">History</button>
     <button class="btn ghost" id="resetBtn" title="Clear ctx.state, position and the last-bar pointer">Reset state</button>
     <button class="btn ghost danger" id="delBtn">Delete</button>
   </div>
@@ -1287,11 +1317,166 @@ function newDraft(ex){
 }
 
 // ---------- actions ----------
+// Save asks first and shows what will change. Returns the saved strategy, or null when cancelled.
 async function save(){
   const b = readForm();
+  const cur = CUR && LIST.find(x => x.id === CUR);
+  if (cur) {
+    const d = diffVersions(verOf(cur), verOf(b));
+    if (!d.length) { toast('No changes to save'); return cur; }
+    const ok = await diffDialog({title:`Save changes to "${cur.name}"?`, intro:`${d.length} change${d.length > 1 ? 's' : ''}. The current version is kept in History, so you can undo this.`,
+                                 diffs:d, okText:'Save'});
+    if (!ok) return null;
+  } else {
+    const ok = await diffDialog({title:`Create "${(b.name || 'Untitled').trim()}"?`, okText:'Create',
+      intro:`${esc(srcLabel(b.source))} · ${esc(b.symbol)} · ${esc(b.timeframe)} · ${b.enabled ? '<b>Live</b>: runs on every candle close and sends signals' : 'not live yet'}`, diffs:[]});
+    if (!ok) return null;
+  }
   const s = CUR ? await api('strategies/' + CUR, 'PUT', b) : await api('strategies', 'POST', b);
   CUR = s.id; await loadList(); renderOrders(); toast('Saved' + (s.enabled ? ' — live' : ''), 'good');
   return s;
+}
+
+// ---------- versions: compare, undo, history ----------
+const VER_KEYS = [['name', 'Name'], ['source', 'Data source'], ['symbol', 'Symbol'], ['timeframe', 'Timeframe'], ['lookback', 'Lookback bars'],
+  ['capital', 'Initial capital'], ['fees', 'Fees'], ['params', 'Params'], ['webhooks', 'Webhooks'], ['headers', 'Headers'],
+  ['payload_template', 'Payload template'], ['code', 'Code']];
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k2 => [k2, x[k2]])) : x);
+function verOf(s){
+  return {name:String(s.name || 'Untitled').trim(), source:s.source, symbol:String(s.symbol || '').trim(), timeframe:s.timeframe,
+          lookback:+s.lookback || 300, capital:+s.capital > 0 ? +s.capital : null, fees:Object.fromEntries(Object.entries(s.fees || {}).filter(([, v]) => +v).map(([k, v]) => [k, +v])),
+          params:s.params || {}, webhooks:String(s.webhooks || ''), headers:s.headers || {}, payload_template:String(s.payload_template || ''), code:String(s.code || '')};
+}
+// line diff (LCS after trimming the common start and end); returns [{t:' '|'-'|'+', a, b, line}]
+function lineDiff(aText, bText){
+  const A = aText.split('\n'), B = bText.split('\n');
+  let pre = 0; while (pre < A.length && pre < B.length && A[pre] === B[pre]) pre++;
+  let suf = 0; while (suf < A.length - pre && suf < B.length - pre && A[A.length - 1 - suf] === B[B.length - 1 - suf]) suf++;
+  const a = A.slice(pre, A.length - suf), b = B.slice(pre, B.length - suf), n = a.length, m = b.length, mid = [];
+  if (n * m > 4e6) { a.forEach(x => mid.push({t:'-', line:x})); b.forEach(x => mid.push({t:'+', line:x})); }
+  else {
+    const L = Array.from({length:n + 1}, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) { mid.push({t:' ', line:a[i]}); i++; j++; }
+      else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { mid.push({t:'+', line:b[j]}); j++; }
+      else { mid.push({t:'-', line:a[i]}); i++; }
+    }
+  }
+  const out = []; let na = 0, nb = 0;
+  const push = r => { if (r.t !== '+') na++; if (r.t !== '-') nb++; out.push({...r, a:r.t === '+' ? '' : na, b:r.t === '-' ? '' : nb}); };
+  A.slice(0, pre).forEach(x => push({t:' ', line:x})); mid.forEach(push); A.slice(A.length - suf).forEach(x => push({t:' ', line:x}));
+  return out;
+}
+function codeDiffHtml(a, b){
+  const rows = lineDiff(a, b), keep = new Set(), CTX = 3;
+  rows.forEach((r, i) => { if (r.t !== ' ') for (let k = i - CTX; k <= i + CTX; k++) keep.add(k); });
+  let html = '', last = -1, add = 0, del = 0;
+  rows.forEach((r, i) => {
+    if (r.t === '+') add++; if (r.t === '-') del++;
+    if (!keep.has(i)) return;
+    if (last >= 0 && i > last + 1) html += `<tr class="dg"><td colspan="3">⋯ ${i - last - 1} unchanged lines</td></tr>`;
+    else if (last < 0 && i > 0) html += `<tr class="dg"><td colspan="3">⋯ ${i} unchanged lines</td></tr>`;
+    html += `<tr class="d${r.t === '+' ? 'a' : r.t === '-' ? 'd' : 'c'}"><td class="ln">${r.a}</td><td class="ln">${r.b}</td><td><span class="dm">${r.t === ' ' ? ' ' : r.t}</span>${esc(r.line) || ' '}</td></tr>`;
+    last = i;
+  });
+  return {html:`<div class="dwrap"><table class="dtbl">${html}</table></div>`, add, del};
+}
+const shortVal = v => v === null || v === undefined || v === '' ? '<i>empty</i>' : esc(typeof v === 'object' ? JSON.stringify(v) : String(v));
+function objDiff(a, b){   // key-by-key for params / headers / fees
+  const keys = [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].sort(), out = [];
+  for (const k of keys) {
+    const x = (a || {})[k], y = (b || {})[k];
+    if (canon(x) === canon(y)) continue;
+    out.push(`<div class="dkv"><code>${esc(k)}</code> ${x === undefined ? '<span class="dadd">added</span> ' + shortVal(y) : y === undefined ? '<span class="ddel">removed</span> (was ' + shortVal(x) + ')' : `<span class="dold">${shortVal(x)}</span> → <span class="dnew">${shortVal(y)}</span>`}</div>`);
+  }
+  return out.join('');
+}
+function diffVersions(a, b){
+  const out = [];
+  for (const [k, label] of VER_KEYS) {
+    if (canon(a[k]) === canon(b[k])) continue;
+    let html, sum = '';
+    if (k === 'code') { const d = codeDiffHtml(a.code, b.code); html = d.html; sum = `<span class="dadd">+${d.add}</span> <span class="ddel">−${d.del}</span> lines`; }
+    else if (k === 'params' || k === 'headers' || k === 'fees') html = objDiff(a[k], b[k]);
+    else if (k === 'webhooks') {
+      const A = hookList(a), B = hookList(b);
+      html = B.filter(u => !A.includes(u)).map(u => `<div class="dkv"><span class="dadd">added</span> ${esc(shortUrl(u))}</div>`).join('')
+           + A.filter(u => !B.includes(u)).map(u => `<div class="dkv"><span class="ddel">removed</span> ${esc(shortUrl(u))}</div>`).join('')
+           || '<div class="dkv">Formatting only</div>';
+    }
+    else if (k === 'source') html = `<span class="dold">${esc(srcLabel(a[k]))}</span> → <span class="dnew">${esc(srcLabel(b[k]))}</span>`;
+    else if (k === 'capital') html = `<span class="dold">${a[k] ? fmtMoney(a[k]) : '<i>not set</i>'}</span> → <span class="dnew">${b[k] ? fmtMoney(b[k]) : '<i>not set</i>'}</span>`;
+    else if (k === 'payload_template') html = codeDiffHtml(a[k], b[k]).html;
+    else html = `<span class="dold">${shortVal(a[k])}</span> → <span class="dnew">${shortVal(b[k])}</span>`;
+    out.push({k, label, html, sum});
+  }
+  return out;
+}
+const diffListHtml = diffs => diffs.map(d => `<div class="dsec"><div class="dsh"><b>${esc(d.label)}</b>${d.sum ? ' ' + d.sum : ''}</div>${d.html}</div>`).join('');
+function diffDialog({title, intro, diffs, okText, danger}){
+  return new Promise(resolve => {
+    const bg = $('#modalBg');
+    bg.innerHTML = `<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+      <div class="mh"><span class="ic sv"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="mTitle">${esc(title)}</span></div>
+      <div class="mb">${intro ? `<p>${intro}</p>` : ''}${diffs.length ? `<div class="dlist">${diffListHtml(diffs)}</div>` : ''}</div>
+      <div class="mf"><button class="btn" data-r="0">Cancel</button><button class="btn ${danger ? 'halt' : 'primary'}" data-r="1">${esc(okText)}</button></div></div>`;
+    bg.hidden = false;
+    const done = r => { bg.hidden = true; bg.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(r); };
+    const onKey = e => { if (e.key === 'Escape') done(false); };
+    document.addEventListener('keydown', onKey);
+    bg.onclick = e => { if (e.target === bg) done(false); const b = e.target.closest('[data-r]'); if (b) done(b.dataset.r === '1'); };
+    bg.querySelector('[data-r="1"]').focus();
+  });
+}
+// warn when the form has edits that a restore would replace
+function unsavedNote(cur){
+  try { return diffVersions(verOf(cur), verOf(readForm())).length ? '<p class="warn">The form has unsaved edits; they will be replaced.</p>' : ''; } catch(e) { return ''; }
+}
+async function restoreVersion(v, label){
+  const cur = LIST.find(x => x.id === CUR); if (!cur) return;
+  const d = diffVersions(verOf(cur), v.data);
+  if (!d.length) { toast('That version is the same as the current one'); return; }
+  const ok = await diffDialog({title:`${label} "${cur.name}"?`, okText:label,
+    intro:`Goes back to the version saved ${esc(fmtT(v.saved_at))}. These changes will be made; the current version is kept in History.` + unsavedNote(cur), diffs:d});
+  if (!ok) return;
+  const s = await api(`strategies/${CUR}/versions/${v.id}/restore`, 'POST', {});
+  await loadList(); select(s.id); toast(`${label} done`, 'good');
+}
+async function undoLastSave(){
+  if (!CUR) { toast('Save the strategy first'); return; }
+  const vs = await api(`strategies/${CUR}/versions`);
+  if (!vs.length) { toast('Nothing to undo: no earlier save of this strategy'); return; }
+  await restoreVersion(vs[0], 'Undo last save');
+}
+async function showHistory(){
+  if (!CUR) { toast('Save the strategy first'); return; }
+  const cur = LIST.find(x => x.id === CUR), vs = await api(`strategies/${CUR}/versions`);
+  const bg = $('#modalBg');
+  const rows = vs.map((v, i) => {
+    const d = diffVersions(v.data, verOf(cur));
+    return `<div class="hv" data-i="${i}"><div class="hvh"><div><b>${esc(fmtT(v.saved_at))}</b><small>${i === 0 ? 'before the last save' : v.note === 'before restore' ? 'before a restore' : 'earlier save'} · differs in ${d.length ? esc(d.map(x => x.label).join(', ')) : 'nothing'}</small></div>
+      <div class="hvb"><button class="btn sm" data-cmp="${i}">Compare</button><button class="btn sm" data-res="${i}">Restore</button></div></div><div class="hvd" hidden></div></div>`;
+  }).join('');
+  bg.innerHTML = `<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="mh"><span class="ic sv"><svg viewBox="0 0 16 16"><path d="M8 4v4l2.5 1.5M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.2h2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="mTitle">History — ${esc(cur.name)}</span></div>
+    <div class="mb">${vs.length ? `<p>Earlier saved versions (newest first, last ${vs.length}). <b>Compare</b> shows what changed from that version to the current one.</p><div class="hlist">${rows}</div>` : '<p>No earlier versions yet. Each save from now on keeps the version before it.</p>'}</div>
+    <div class="mf"><button class="btn" data-x>Close</button></div></div>`;
+  bg.hidden = false;
+  const close = () => { bg.hidden = true; bg.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  bg.onclick = async e => {
+    if (e.target === bg || e.target.closest('[data-x]')) return close();
+    const c = e.target.closest('[data-cmp]'), r = e.target.closest('[data-res]');
+    if (c) {
+      const box = bg.querySelector(`.hv[data-i="${c.dataset.cmp}"] .hvd`);
+      if (box.hidden) { const d = diffVersions(vs[+c.dataset.cmp].data, verOf(cur)); box.innerHTML = d.length ? `<div class="dlist">${diffListHtml(d)}</div>` : '<p>Same as the current version.</p>'; }
+      box.hidden = !box.hidden; c.textContent = box.hidden ? 'Compare' : 'Hide';
+    }
+    if (r) { close(); try { await restoreVersion(vs[+r.dataset.res], 'Restore'); } catch(err) { toast(err.message, 'bad'); } }
+  };
 }
 async function runTest(mode){
   const b = {...readForm(), mode, id: CUR};
@@ -2104,10 +2289,13 @@ $('#f_params').addEventListener('change', () => {
 $('#f_source').onchange = () => { convertSymbol(); updateSymbolHint(); };
 $('#tokenBtn').onclick = askToken;
 $('#saveBtn').onclick = e => busy(e.target, save);
+$('#undoBtn').onclick = e => busy(e.target, undoLastSave);
+$('#histBtn2').onclick = e => busy(e.target, showHistory);
 $('#testBtn').onclick = e => busy(e.target, () => runTest('test'));
 $('#replayBtn').onclick = e => busy(e.target, () => runTest('replay'));
 $('#runBtn').onclick = e => busy(e.target, async () => {
   const s = await save();
+  if (!s) return;
   if (!confirm(`Run "${s.name}" live now? Any signal on the newest closed bar will be sent to the webhook.`)) return;
   const r = await api(`strategies/${s.id}/run`, 'POST', {});
   showResult(r, 'live'); await loadList(); loadHistory();

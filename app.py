@@ -94,6 +94,10 @@ CREATE TABLE IF NOT EXISTS signals(
   action TEXT, symbol TEXT, qty TEXT, price REAL, payload TEXT, deliveries TEXT, ok INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_signals_strategy ON signals(strategy_id, id);
+CREATE TABLE IF NOT EXISTS strategy_versions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, strategy_id INTEGER, saved_at TEXT, note TEXT, data TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_versions_strategy ON strategy_versions(strategy_id, id);
 """
 
 
@@ -686,24 +690,60 @@ def api_create(_h, b, _q):
     return get_strategy(sid)
 
 
-def api_update(_h, b, _q, sid):
+# The settings a save can change. Each save keeps the previous ones, so it can be compared and restored.
+VERSION_KEYS = ("name", "code", "source", "symbol", "timeframe", "lookback", "params", "webhooks", "headers",
+                "payload_template", "fees", "capital")
+KEEP_VERSIONS = 30
+
+
+def version_of(s: dict) -> dict:
+    v = {k: s.get(k) for k in VERSION_KEYS}
+    v["capital"] = float(v["capital"]) if v.get("capital") else None
+    v["lookback"] = int(v["lookback"] or 300)
+    return v
+
+
+def api_update(_h, b, _q, sid, note="before save"):
     old = get_strategy(sid)
     if not old:
         raise ApiError(404, "Strategy not found")
     s = clean_strategy(b)
-    # changing the market means old state / bar pointer no longer apply
+    s["capital"] = s["capital"] if "capital" in b else old.get("capital")   # a client that doesn't send it keeps it
+    # changing the market means old state / bar pointer no longer apply; refuse it (before saving) while a position is open
     market_changed = any(old[k] != s[k] for k in ("source", "symbol", "timeframe"))
-    capital = s["capital"] if "capital" in b else old.get("capital")   # a client that doesn't send it keeps it
+    if market_changed and has_open_position(old):
+        raise ApiError(409, "Stop the strategy (closing its positions) before changing source, symbol or timeframe.")
+    before, after = version_of(old), version_of(s)
+    if before == after:
+        return old          # nothing changed: no new version
+    db_exec("INSERT INTO strategy_versions(strategy_id, saved_at, note, data) VALUES(?,?,?,?)",
+            (sid, old.get("updated_at") or old.get("created_at") or now_iso(), note, json.dumps(before)))
+    db_exec("DELETE FROM strategy_versions WHERE strategy_id=? AND id NOT IN "
+            "(SELECT id FROM strategy_versions WHERE strategy_id=? ORDER BY id DESC LIMIT ?)", (sid, sid, KEEP_VERSIONS))
     db_exec("UPDATE strategies SET name=?,code=?,source=?,symbol=?,timeframe=?,lookback=?,params=?,webhooks=?,"
             "headers=?,payload_template=?,fees=?,capital=?,updated_at=? WHERE id=?",
             (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"], json.dumps(s["params"]),
-             s["webhooks"], json.dumps(s["headers"]), s["payload_template"], json.dumps(s["fees"]), capital,
+             s["webhooks"], json.dumps(s["headers"]), s["payload_template"], json.dumps(s["fees"]), s["capital"],
              now_iso(), sid))
     if market_changed:
-        if has_open_position(old):
-            raise ApiError(409, "Stop the strategy (closing its positions) before changing source, symbol or timeframe.")
         db_exec("UPDATE strategies SET state='{}', position=0, avg_price=NULL, last_bar_time=NULL WHERE id=?", (sid,))
     return get_strategy(sid)
+
+
+def api_versions(_h, _b, _q, sid):
+    """Earlier saved settings of a strategy, newest first. saved_at = when that version was saved."""
+    if not get_strategy(sid):
+        raise ApiError(404, "Strategy not found")
+    rows = db_exec("SELECT id, saved_at, note, data FROM strategy_versions WHERE strategy_id=? ORDER BY id DESC", (sid,))
+    return [{**r, "data": json.loads(r["data"])} for r in rows]
+
+
+def api_restore(_h, _b, _q, sid, vid):
+    """Put an earlier version back. The settings it replaces become a version too, so a restore can be undone."""
+    r = db_exec("SELECT data FROM strategy_versions WHERE id=? AND strategy_id=?", (vid, sid), one=True)
+    if not r:
+        raise ApiError(404, "Version not found")
+    return api_update(_h, json.loads(r["data"]), _q, sid, note="before restore")
 
 
 def api_delete(_h, _b, _q, sid):
@@ -714,6 +754,7 @@ def api_delete(_h, _b, _q, sid):
     if not res.get("ok") and res.get("error") and "busy" in res["error"]:
         raise ApiError(409, res["error"])
     db_exec("DELETE FROM strategies WHERE id=?", (sid,))   # order records are kept
+    db_exec("DELETE FROM strategy_versions WHERE strategy_id=?", (sid,))
     return {"ok": True, "stop": res}
 
 
@@ -853,6 +894,8 @@ ROUTES = [
     ("POST", r"/api/strategies", api_create),
     ("PUT", r"/api/strategies/(\d+)", api_update),
     ("DELETE", r"/api/strategies/(\d+)", api_delete),
+    ("GET", r"/api/strategies/(\d+)/versions", api_versions),
+    ("POST", r"/api/strategies/(\d+)/versions/(\d+)/restore", api_restore),
     ("POST", r"/api/strategies/(\d+)/enable", api_enable),
     ("POST", r"/api/strategies/(\d+)/status", api_status),
     ("POST", r"/api/strategies/(\d+)/reset", api_reset),
