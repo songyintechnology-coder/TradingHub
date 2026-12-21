@@ -1568,6 +1568,8 @@ const pnlPct = r => { const k = pnlBasis(r); return k ? r.pnl / k * 100 : null; 
 // order value: qty x price (x100 for options); blank when the order has no price
 const orderAmount = r => { const q = Math.abs(+r.qty), px = +r.price;
   return r.price == null || r.price === '' || !isFinite(q) || !isFinite(px) || !q ? null : q * px * (r.asset === 'option' ? 100 : 1); };
+// 10.0 -> 10, 0.50 -> 0.5; leaves anything that is not a number as it is
+const fmtQty = v => { if (v === null || v === undefined || v === '') return ''; const n = Number(v); return isFinite(n) ? String(+n.toFixed(8)) : v; };
 const fmtAmt = v => v == null ? '' : v.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 function renderOrders(){
   const rows = filteredOrders(), all = ORDERS, showStrat = OSCOPE === 'all', NC = showStrat ? 12 : 11;
@@ -1599,7 +1601,7 @@ function renderOrders(){
       ${showStrat ? `<td>${esc(r.strategy_name)}</td>` : ''}
       <td>${r.kind ? `<span class="kind ${esc(r.kind)}">${esc(r.kind.toUpperCase())}</span>` : ''}</td>
       <td><span class="badge ${cls}">${esc(act)}</span></td>
-      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td>
+      <td class="mono">${esc(fmtQty(r.qty))}</td><td class="mono">${esc(fmtN(r.price))}</td>
       <td class="mono"${amt != null && r.asset === 'option' ? ' title="× 100 per option contract"' : ''}>${fmtAmt(amt)}</td><td class="mono">${pnlTxt(r.pnl, pnlPct(r), r.fee ? 'after fees' : '')}${r.fee ? `<br><small style="color:var(--dim)">fee ${fmtN(+r.fee.toFixed(2))}</small>` : ''}</td>
       <td class="mono">${esc(pos)}</td><td><span class="ost ${esc(r.status || '')}">${esc((r.status || '').replace('_', ' ').toUpperCase())}</span></td>
       <td style="color:var(--muted);font-size:12px">${esc(ORIGIN[r.origin] || r.origin || '')}</td></tr>
@@ -1620,7 +1622,7 @@ function exportOrdersCsv(){
   if (!rows.length) { toast('No orders to export'); return; }
   const cols = ['time_myt','symbol','strategy','type','action','qty','price','amount','fee','pnl','pnl_pct','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.symbol, r.strategy_name, r.kind, r.action, r.qty, r.price, orderAmount(r) == null ? '' : orderAmount(r).toFixed(2), r.fee, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
+  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.symbol, r.strategy_name, r.kind, r.action, fmtQty(r.qty), r.price, orderAmount(r) == null ? '' : orderAmount(r).toFixed(2), r.fee, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
     r.position_before, r.position_after, r.status, r.origin, r.reason, r.order_type,
     (r.legs || []).map(l => `${l.side} ${l.ratio_qty || 1}x ${l.symbol}`).join(' | '), r.bar_time,
     (r.deliveries || []).map(d => d.status ?? 'ERR').join(' | '), r.payload].map(q).join(',')));
