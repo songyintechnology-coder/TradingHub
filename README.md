@@ -6,7 +6,7 @@ A self-hosted page that turns a **Python strategy** into **trading signals** and
 - Data: **Binance** spot / USDT-M futures, **Alpaca** stock / crypto / option contracts, plus a demo feed
 - Runs automatically a few seconds after **every candle close** (1m … 1d), only on closed candles
 - **Test** on the latest bar, **Replay** the lookback window bar-by-bar on a candlestick chart — nothing is sent
-- Options helpers: `ctx.option_chain(...)` and `ctx.pick_option(side="call", dte=0, offset=0)` — from Tiger for strategies on a Tiger data source, otherwise Alpaca (free Alpaca option data is delayed 15 min); set Param `"option_source": "tiger"` or `"alpaca"` to choose
+- Options helpers: `ctx.option_chain(...)` and `ctx.pick_option(side="call", dte=0, offset=0)` — from Tiger for strategies on a Tiger data source, otherwise Alpaca (Alpaca option data is the free 15-min delayed feed until your account allows live OPRA: the server checks every 6 h and switches by itself; `ALPACA_OPTIONS_FEED` in `.env` pins a feed); set Param `"option_source": "tiger"` or `"alpaca"` to choose
 - Webhook: multiple URLs, custom headers, optional payload template with `{{placeholders}}`, retry, full history
 - Each bar is processed **once** — restarts or "Run now" never send the same bar twice
 - Strategies run in a separate process with a time limit, so a broken strategy can't crash the server

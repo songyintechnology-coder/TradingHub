@@ -1709,7 +1709,8 @@ function fillHchip(w){
       ${hrow('API key', META.alpaca_keys ? `Key ID ending <code>••••${esc(a.key_hint || '')}</code> · secret hidden` : 'Add ALPACA_KEY_ID and ALPACA_SECRET_KEY to the server <code>.env</code>')}
       ${hrow('Data server', `<code>${esc(a.data_host || 'data.alpaca.markets')}</code>`)}
       ${hrow('Stock feed', `${esc((a.feed || 'iex').toUpperCase())}${(a.feed || 'iex') === 'iex' ? ' (free · one exchange, ~2–3% of US volume)' : ''}`)}
-      ${hrow('Options feed', esc(a.options_feed || 'indicative') + ((a.options_feed || 'indicative') === 'indicative' ? ' (free · delayed 15 min)' : ''))}
+      ${hrow('Options feed', (a.options_feed === 'opra' ? '<span class="good">OPRA · live</span>' : esc(a.options_feed || 'indicative') + ((a.options_feed || 'indicative') === 'indicative' ? ' (free · delayed 15 min)' : ''))
+        + (a.options_feed_note ? `<br><small class="muted">${esc(a.options_feed_note)}${a.options_feed_checked ? ` · checked ${esc(fmtT(a.options_feed_checked))}` : ''}${a.options_feed !== 'opra' && /OPRA/i.test(a.options_feed_note) ? ' · switches to live by itself once Alpaca allows it (checked every 6 h)' : ''}</small>` : ''))}
       <div class="hp-sub">Used by</div>
       <ul class="hp-u">${users.length ? users.map(s => `<li><span class="dot ${stratState(s).k}"></span>${esc(s.name)} <i>${esc(s.symbol)} · ${/^alpaca/.test(s.source) ? esc(srcLabel(s.source)) : 'Alpaca option data'}</i></li>`).join('') : '<li class="muted">Nothing — all strategies and the price tape use Tiger</li>'}</ul>
       <p class="hp-note">Keys stay on the server; this page never sees them.</p>`;

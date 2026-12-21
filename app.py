@@ -634,6 +634,53 @@ def stop_and_close(sid: int, origin: str = "stop") -> dict:
 # --------------------------------------------------------------------------- #
 # Scheduler: fire every enabled strategy a few seconds after each candle close
 # --------------------------------------------------------------------------- #
+# ---- Alpaca option data: live OPRA when the account allows it, else the free 15-min delayed "indicative" feed ----
+OPT_FEED_FIXED = os.getenv("ALPACA_OPTIONS_FEED", "").strip()   # set in .env = that feed, no checking
+_opt_feed = {"feed": OPT_FEED_FIXED or "indicative", "note": "set in .env" if OPT_FEED_FIXED else "not checked yet",
+             "checked": None}
+
+
+def check_options_feed():
+    """Ask Alpaca once whether these keys may use OPRA. Strategy runs inherit the result through the environment."""
+    if OPT_FEED_FIXED:
+        return
+    import engine
+    hdr = engine._alpaca_headers()
+    if not hdr:
+        _opt_feed.update(feed="indicative", note="no Alpaca keys", checked=now_iso())
+        return
+    try:
+        r = engine.HTTP.get(f"{ALPACA_DATA}/v1beta1/options/snapshots/SPY", params={"feed": "opra", "limit": 1},
+                            headers=hdr, timeout=(5, 15))
+    except Exception as e:
+        _opt_feed.update(note=f"check failed: {type(e).__name__}", checked=now_iso())   # keep the current feed
+        return
+    if r.status_code == 200:
+        feed, note = "opra", "live OPRA allowed for these keys"
+    elif r.status_code in (401, 403):
+        try:
+            why = r.json().get("message") or r.text
+        except ValueError:
+            why = r.text
+        feed, note = "indicative", f"live OPRA not allowed: {why}"[:200]
+    else:
+        _opt_feed.update(note=f"check failed: HTTP {r.status_code}", checked=now_iso())
+        return
+    if feed != _opt_feed["feed"]:
+        log(f"Alpaca option data: {feed} ({note})")
+    os.environ["ALPACA_OPTIONS_FEED"] = feed
+    _opt_feed.update(feed=feed, note=note, checked=now_iso())
+
+
+def options_feed_loop():
+    while True:
+        try:
+            check_options_feed()
+        except Exception:
+            traceback.print_exc()
+        time.sleep(6 * 3600)
+
+
 def scheduler_loop():
     last_slot: dict[int, int] = {}
     log("scheduler started")
@@ -669,7 +716,8 @@ def api_meta(_h, _b, _q):
         # for the header chips' detail cards: no secret is sent, only the last 4 characters of the key ID
         "alpaca": {"key_hint": (os.getenv("ALPACA_KEY_ID") or "")[-4:],
                    "data_host": ALPACA_DATA.split("//")[-1], "feed": os.getenv("ALPACA_FEED", "iex"),
-                   "options_feed": os.getenv("ALPACA_OPTIONS_FEED", "indicative")},
+                   "options_feed": _opt_feed["feed"], "options_feed_note": _opt_feed["note"],
+                   "options_feed_checked": _opt_feed["checked"]},
         "settle_seconds": SETTLE_SECONDS, "regular_hours_sources": sorted(REGULAR_HOURS_SOURCES),
         "tiger_bars": bool(TIGER_BARS),
     }
@@ -974,6 +1022,7 @@ def main():
         log("WARNING: ADMIN_TOKEN is not set — anyone who can reach this port can run Python on your server.")
     if SCHEDULER_ON:
         threading.Thread(target=scheduler_loop, daemon=True).start()
+    threading.Thread(target=options_feed_loop, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     log(f"Python Signal Hub on http://{HOST}:{PORT}")
     try:
