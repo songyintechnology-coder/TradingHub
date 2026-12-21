@@ -63,7 +63,8 @@ BINANCE_FUT = os.getenv("BINANCE_FUTURES_URL", "https://fapi.binance.com").rstri
 ALPACA_DATA = os.getenv("ALPACA_DATA_URL", "https://data.alpaca.markets").rstrip("/")
 # Tiger candles come from a read-only service next to this app; it holds the Tiger login, this app never sees it
 TIGER_BARS = os.getenv("TIGER_BARS_URL", "").rstrip("/")
-# Where option chains and quotes come from: "alpaca" (default) or "tiger". A strategy picks it with the Param "option_source".
+# Where option chains and quotes come from: "tiger" or "alpaca". Default: Tiger for strategies on a Tiger data source,
+# Alpaca otherwise (Alpaca's free option data is delayed 15 min). The Param "option_source" overrides it.
 OPTION_SOURCE = "alpaca"
 
 HTTP = requests.Session()
@@ -263,67 +264,57 @@ def _binance_ranked(futures: bool) -> list[dict]:
     return out
 
 
-# Price tape shown in the page header. US index ETFs stand in for the indices (Alpaca IEX feed),
-# crypto comes from Binance (Alpaca crypto if Binance is blocked). Tiger is not used: it is rate-limited.
+# Price tape shown in the page header. Index ETFs stand in for the indices; their prices come from Tiger
+# (daily candles: latest close vs the previous close), crypto from Binance.
 TICKER_STOCKS = [("SPY", "S&P 500"), ("QQQ", "Nasdaq 100"), ("DIA", "Dow 30"), ("IWM", "Russell 2000"),
-                 ("TQQQ", "TQQQ"), ("SOXX", "Semis"), ("GLD", "Gold"), ("TLT", "20Y Bonds")]
+                 ("TQQQ", "TQQQ"), ("SOXX", "Semis")]
 TICKER_CRYPTO = [("BTCUSDT", "Bitcoin"), ("ETHUSDT", "Ethereum")]
 
 
-def _ticker_item(sym, name, last, prev, kind):
+def _ticker_item(sym, name, last, prev, kind, src):
     last = float(last) if last else None
     prev = float(prev) if prev else None
     chg = last - prev if last is not None and prev else None
-    return {"symbol": sym, "name": name, "kind": kind, "last": last,
+    return {"symbol": sym, "name": name, "kind": kind, "source": src, "last": last,
             "change": chg, "change_pct": chg / prev * 100 if chg is not None else None}
 
 
-def _parse_stock_snaps(snaps: dict) -> list:
-    out = []
-    for sym, name in TICKER_STOCKS:
-        s = snaps.get(sym)
-        if not s:
-            continue
-        day, prevbar = s.get("dailyBar") or {}, s.get("prevDailyBar") or {}
-        last = (s.get("latestTrade") or {}).get("p") or day.get("c")
-        # after a new session's daily bar starts, compare with yesterday's close
-        out.append(_ticker_item(sym, name, last, prevbar.get("c"), "stock"))
-    return out
+def _tiger_quote(sym: str) -> tuple:
+    """(last, previous close) from Tiger daily candles; during regular hours, if today's daily candle
+    is not there yet, the last price comes from the newest 1-minute candle."""
+    bars = _get(f"{TIGER_BARS}/bars", {"symbol": sym, "tf": "1d", "limit": 3}).get("bars") or []
+    if len(bars) < 2:
+        raise RuntimeError(f"{sym}: not enough daily candles")
+    newest = datetime.fromtimestamp(bars[-1]["t"] / 1000, timezone.utc).astimezone(NY).date()
+    if us_regular_hours() and newest < datetime.now(NY).date():
+        m1 = _get(f"{TIGER_BARS}/bars", {"symbol": sym, "tf": "1m", "limit": 1}).get("bars") or []
+        if m1:
+            return m1[-1]["c"], bars[-1]["c"]
+    return bars[-1]["c"], bars[-2]["c"]
 
 
 def fetch_ticker() -> dict:
     items, errors = [], []
-    if _alpaca_headers():
-        try:
-            snaps = _get(f"{ALPACA_DATA}/v2/stocks/snapshots",
-                         {"symbols": ",".join(s for s, _ in TICKER_STOCKS), "feed": "iex"}, _alpaca_headers())
-            items += _parse_stock_snaps(snaps.get("snapshots", snaps) if isinstance(snaps, dict) else {})
-        except Exception as e:
-            errors.append(f"stocks: {e}"[:200])
+    if TIGER_BARS:
+        for sym, name in TICKER_STOCKS:
+            try:
+                last, prev = _tiger_quote(sym)
+                items.append(_ticker_item(sym, name, last, prev, "stock", "tiger"))
+            except Exception as e:
+                errors.append(f"stocks: {sym}: {e}"[:200])
     else:
-        errors.append("stocks: no Alpaca keys")
+        errors.append("stocks: TIGER_BARS_URL is not set")
     try:
         rows = _get(f"{BINANCE_SPOT}/api/v3/ticker/24hr",
                     {"symbols": json.dumps([s for s, _ in TICKER_CRYPTO], separators=(",", ":"))})
         by = {r["symbol"]: r for r in rows}
         for sym, name in TICKER_CRYPTO:
             r = by.get(sym)
-            if r:
-                # 24h change, same as Binance's priceChangePercent
+            if r:   # 24h change, same as Binance's priceChangePercent
                 items.append(_ticker_item(sym[:-4], name, r["lastPrice"],
-                                          float(r["lastPrice"]) - float(r["priceChange"]), "crypto"))
+                                          float(r["lastPrice"]) - float(r["priceChange"]), "crypto", "binance"))
     except Exception as e:
-        try:  # Binance blocked -> Alpaca crypto
-            pairs = [s[:-4] + "/USD" for s, _ in TICKER_CRYPTO]
-            snaps = _get(f"{ALPACA_DATA}/v1beta3/crypto/us/snapshots", {"symbols": ",".join(pairs)},
-                         _alpaca_headers()).get("snapshots") or {}
-            for (sym, name), p in zip(TICKER_CRYPTO, pairs):
-                s = snaps.get(p)
-                if s:
-                    items.append(_ticker_item(sym[:-4], name, (s.get("latestTrade") or {}).get("p"),
-                                              (s.get("prevDailyBar") or {}).get("c"), "crypto"))
-        except Exception as e2:
-            errors.append(f"crypto: {e} / {e2}"[:200])
+        errors.append(f"crypto: {e}"[:200])
     return {"items": items, "errors": errors, "time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
@@ -420,6 +411,13 @@ def _tiger_option_chain(underlying, type=None, expiration=None, expiration_gte=N
                         "delta": r.get("delta"), "iv": r.get("iv")})
     out.sort(key=lambda c: (c["expiry"], c["type"], c["strike"]))
     return out
+
+
+def default_option_source(source: str, params: dict | None = None) -> str:
+    want = str((params or {}).get("option_source") or "").lower()
+    if want in ("tiger", "alpaca"):
+        return want
+    return "tiger" if str(source).startswith("tiger") else "alpaca"
 
 
 def option_chain(underlying, type=None, expiration=None, expiration_gte=None,
@@ -719,7 +717,7 @@ class Ctx:
         self.timeframe = job["timeframe"]
         self.params = job.get("params") or {}
         global OPTION_SOURCE
-        OPTION_SOURCE = "tiger" if str(self.params.get("option_source") or "").lower() == "tiger" else "alpaca"
+        OPTION_SOURCE = default_option_source(job["source"], self.params)
         self.state = state                # dict, saved between runs (JSON-serialisable values only)
         self.position = position          # net qty implied by this strategy's past signals
         self.replay = replay

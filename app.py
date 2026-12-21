@@ -776,16 +776,50 @@ def api_webhook_test(_h, b, _q):
 _hot_cache: dict[str, tuple[float, dict]] = {}
 
 
-_ticker_cache = {"t": 0.0, "res": None}
+_ticker_cache = {"t": 0.0, "res": None, "busy": False}
 _ticker_lock = threading.Lock()
 
 
-def api_ticker(_h, _b, _q):
-    """Header price tape; shared by every open page, so it is cached for 20 s."""
+def _ticker_ttl() -> int:
+    """Seconds between price-tape refreshes. Tiger is shared and rate-limited, and has no candles outside
+    9:30 AM-4:00 PM New York, so refresh every 2 min in regular hours and every 15 min otherwise."""
+    return 120 if us_regular_hours(close_grace_min=10) else 900
+
+
+def _ticker_refresh():
+    try:
+        res = fetch_ticker()
+    except Exception as e:  # never let the tape break the page
+        res = {"items": [], "errors": [f"tape: {e}"[:200]], "time": now_iso()}
     with _ticker_lock:
-        if _ticker_cache["res"] is None or time.time() - _ticker_cache["t"] > 20:
-            _ticker_cache["res"], _ticker_cache["t"] = fetch_ticker(), time.time()
-        return _ticker_cache["res"]
+        old = _ticker_cache["res"]
+        if old and res["items"]:   # keep the last good price of any symbol that failed this time
+            got = {i["symbol"] for i in res["items"]}
+            res["items"] = [{**i, "stale": True} for i in old["items"] if i["symbol"] not in got] + res["items"]
+            order = [i["symbol"] for i in old["items"]]
+            res["items"].sort(key=lambda i: order.index(i["symbol"]) if i["symbol"] in order else 99)
+        if res["items"] or not old:
+            _ticker_cache["res"] = res
+            _ticker_cache["t"] = time.time()
+        else:   # everything failed: keep the old prices, try again in 2 min
+            _ticker_cache["res"] = {**old, "errors": res["errors"]}
+            _ticker_cache["t"] = time.time() - _ticker_ttl() + 120
+        _ticker_cache["busy"] = False
+
+
+def api_ticker(_h, _b, _q):
+    """Header price tape, shared by every open page. Answers from the cache at once and refreshes in the background."""
+    with _ticker_lock:
+        first = _ticker_cache["res"] is None
+        stale = time.time() - _ticker_cache["t"] > _ticker_ttl()
+        start = (first or stale) and not _ticker_cache["busy"]
+        if start:
+            _ticker_cache["busy"] = True
+    if start and first:
+        _ticker_refresh()
+    elif start:
+        threading.Thread(target=_ticker_refresh, daemon=True).start()
+    return _ticker_cache["res"] or {"items": [], "errors": ["loading"], "time": now_iso()}
 
 
 def api_hot(_h, _b, q):
