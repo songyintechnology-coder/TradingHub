@@ -447,6 +447,9 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 @container (max-width:140px){.hero-name{display:none}}
 @media (min-width:1320px){.hero{display:block}}
 @media (prefers-reduced-motion:reduce){.hero *,.hero-chart *{animation:none!important}.hc-line{stroke-dashoffset:0}.hc-dot{opacity:1}.hc-candles rect{opacity:.55}.hero-tag{width:auto}.hero-name{color:#121212;background:none}}
+.sitem .sub.cap{color:inherit;opacity:.8}
+.stat .cap-note{display:block;font-size:11.5px;font-weight:400;color:var(--muted);margin-top:2px}
+.stat .cap-set{font-size:16px;font-weight:600;color:#8a6d00}
 @media (max-width:1100px){.ck-ny .ck-d{display:none}}
 @media (max-width:1180px){.ck-cd{display:none}}
 @media (max-width:900px){.ck-ny{display:none}}
@@ -571,6 +574,10 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
       <div><label>Timeframe</label><select id="f_timeframe"></select></div>
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
+    </div>
+    <div class="fees-h">Initial capital <small>(optional; shown with the strategy, and used for equity and return % in Order records — it does not change how the strategy trades)</small></div>
+    <div class="grid g4f">
+      <div><label for="f_capital">Starting amount (USD)</label><input id="f_capital" type="number" min="0" step="any" placeholder="e.g. 10000"></div>
     </div>
     <div class="fees-h">Fees per trade <small>(optional, in the order's currency; P&amp;L in Order records is after fees)</small></div>
     <div class="grid g4f">
@@ -1079,8 +1086,22 @@ function readForm(){
   return {name: $('#f_name').value, source: $('#f_source').value, symbol: $('#f_symbol').value,
           timeframe: $('#f_timeframe').value, lookback: +$('#f_lookback').value || 300,
           enabled: $('#f_enabled').checked, code: editor.get(), params, headers,
-          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value, fees: readFees()};
+          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value, fees: readFees(), capital: readCapital()};
 }
+function readCapital(){
+  const v = $('#f_capital').value.trim();
+  if (v === '') return null;
+  if (!(+v >= 0)) throw new Error('Initial capital must be a number of 0 or more');
+  return +v || null;
+}
+// the strategy's initial capital: its own setting, else a numeric "capital" in Params
+function stratCapital(s){
+  if (!s) return null;
+  if (s.capital > 0) return {v:+s.capital, from:'setting'};
+  const p = s.params && +s.params.capital;
+  return p > 0 ? {v:p, from:'params'} : null;
+}
+const fmtMoney = v => '$' + (+v).toLocaleString('en-US', {minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits:2});
 const FEE_KEYS = ['per_order', 'per_unit', 'pct', 'min'];
 function readFees(){
   const f = {};
@@ -1100,6 +1121,7 @@ function fillForm(s){
   $('#f_headers').value = JSON.stringify(s.headers || {}, null, 2);
   $('#f_webhooks').value = s.webhooks || ''; $('#f_template').value = s.payload_template || '';
   for (const k of FEE_KEYS) $('#fee_' + k).value = (s.fees || {})[k] ?? '';
+  $('#f_capital').value = s.capital ?? '';
   editor.set(s.code || '');
   updateSymbolHint();
 }
@@ -1115,7 +1137,7 @@ function renderStatus(){
   const st = stratState(s);
   el.innerHTML = `<span class="pill ${st.k}"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span>${st.t}</span>
     <span>#${s.id}</span><span>Last run <b>${esc(s.last_run ? fmtT(s.last_run) : '—')}</b></span>
-    <span>Last bar <b>${esc(s.last_bar_time ? barT(s.last_bar_time, s.source) : '—')}</b></span><span>Position <b>${esc(s.position)}</b></span>
+    <span>Last bar <b>${esc(s.last_bar_time ? barT(s.last_bar_time, s.source) : '—')}</b></span><span>Position <b>${esc(s.position)}</b></span><span>Capital <b>${stratCapital(s) ? fmtMoney(stratCapital(s).v) : '—'}</b></span>
     <span>State <b>${esc(JSON.stringify(s.state)).slice(0,80)}</b></span>` +
     (s.last_error ? `<span class="err">⚠ ${esc(s.last_error)}</span>` : '');
   $('#delBtn').disabled = $('#resetBtn').disabled = $('#runBtn').disabled = false;
@@ -1228,6 +1250,7 @@ async function loadList(){
       <div class="nm"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span><span class="nmt">${esc(s.name)}</span><span class="ini">${esc(initials(s.name))}</span></div>
       <div class="sub">${esc(s.symbol)} · ${esc(s.timeframe)} · ${esc((META.sources.find(x => x.id === s.source) || {}).label || s.source)}</div>
       <div class="sub"><span class="st-${st.k}">${st.t}</span> · pos ${esc(s.position)}</div>
+      ${stratCapital(s) ? `<div class="sub cap" title="Initial capital${stratCapital(s).from === 'params' ? ' (from Params)' : ''}">capital ${fmtMoney(stratCapital(s).v)}</div>` : ''}
       <div class="pctl">${ctlButtons(s)}</div></div>`;
   }).join('');
   el.querySelectorAll('.sitem').forEach(n => n.onclick = e => { if (!e.target.closest('.pbtn')) select(+n.dataset.id); });
@@ -1240,7 +1263,7 @@ function select(id){
 }
 function newDraft(ex){
   CUR = null; BCFG = null; lastGenerated = ''; renderBuilder();
-  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:'', fees:{}} :
+  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:'', fees:{}, capital:null} :
     {name:'', source:'binance_spot', symbol:'BTCUSDT', timeframe:'5m', params:{qty:1},
      code:'def on_bar(df, ctx):\n    # return "buy", "sell", a dict, a list of dicts, or None\n    return None\n'});
   loadList(); loadHistory();
@@ -1250,7 +1273,7 @@ function newDraft(ex){
 async function save(){
   const b = readForm();
   const s = CUR ? await api('strategies/' + CUR, 'PUT', b) : await api('strategies', 'POST', b);
-  CUR = s.id; await loadList(); toast('Saved' + (s.enabled ? ' — live' : ''), 'good');
+  CUR = s.id; await loadList(); renderOrders(); toast('Saved' + (s.enabled ? ' — live' : ''), 'good');
   return s;
 }
 async function runTest(mode){
@@ -1571,6 +1594,27 @@ const orderAmount = r => { const q = Math.abs(+r.qty), px = +r.price;
 // 10.0 -> 10, 0.50 -> 0.5; leaves anything that is not a number as it is
 const fmtQty = v => { if (v === null || v === undefined || v === '') return ''; const n = Number(v); return isFinite(n) ? String(+n.toFixed(8)) : v; };
 const fmtAmt = v => v == null ? '' : v.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+// Initial capital + equity tiles: this strategy, or the sum over strategies with a capital in "All strategies"
+function capTiles(pnl){
+  let cap = null, note = '';
+  if (OSCOPE === 'all'){
+    const withCap = LIST.filter(stratCapital);
+    if (withCap.length){
+      cap = withCap.reduce((t, s) => t + stratCapital(s).v, 0);
+      // equity only counts P&L of strategies that have a capital
+      const ids = new Set(withCap.map(s => s.id));
+      pnl = ORDERS.filter(r => ids.has(r.strategy_id)).reduce((t, r) => t + (r.pnl || 0), 0);
+      note = `${withCap.length} of ${LIST.length} strategies`;
+    }
+  } else {
+    const c = stratCapital(LIST.find(x => x.id === CUR));
+    if (c){ cap = c.v; note = c.from === 'params' ? 'from Params' : ''; }
+  }
+  if (!cap) return [['Initial capital', `<a href="#" class="cap-set" onclick="event.preventDefault();$('#f_capital').scrollIntoView({block:'center'});$('#f_capital').focus()">Set</a>`]];
+  const eq = cap + pnl, ret = pnl / cap * 100;
+  return [['Initial capital', fmtMoney(cap) + (note ? `<small class="cap-note">${esc(note)}</small>` : '')],
+          ['Equity', `<span class="pnl ${pnl > 0 ? 'up' : pnl < 0 ? 'dn' : ''}" title="Initial capital + realized P&amp;L (after fees)">${fmtMoney(Math.round(eq * 100) / 100)} <small>(${ret > 0 ? '+' : ''}${ret.toFixed(2)}%)</small></span>`]];
+}
 function renderOrders(){
   const rows = filteredOrders(), all = ORDERS, showStrat = OSCOPE === 'all', NC = showStrat ? 12 : 11;
   $('#histHead').innerHTML = `<tr><th>Time (MYT)</th><th>Symbol</th>${showStrat ? '<th>Strategy</th>' : ''}<th>Type</th><th>Action</th><th>Qty</th><th>Price</th><th title="Qty × price (× 100 for options)">Amount</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr>`;
@@ -1582,6 +1626,7 @@ function renderOrders(){
   $('#oStats').innerHTML = [
     ['Orders', sent.length], ['Entries', all.filter(r => r.kind === 'entry' && r.status !== 'skipped').length],
     ['Exits', all.filter(r => (r.kind === 'exit' || r.kind === 'reverse') && r.status !== 'skipped').length],
+    ...capTiles(pnl),
     ['Realized P&L', pnlTxt(pnl, totPct) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
     ['Fees', (() => { const f = all.filter(r => r.status !== 'skipped').reduce((t, r) => t + (r.fee || 0), 0); return f ? f.toFixed(2) : '—'; })()],
     ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]

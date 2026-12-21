@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import os
 import re
 import sqlite3
@@ -113,7 +114,7 @@ def db_exec(sql, args=(), one=False):
 
 
 MIGRATIONS = {
-    "strategies": [("avg_price", "REAL"), ("fees", "TEXT")],
+    "strategies": [("avg_price", "REAL"), ("fees", "TEXT"), ("capital", "REAL")],
     "signals": [("kind", "TEXT"), ("status", "TEXT"), ("reason", "TEXT"), ("position_before", "REAL"),
                 ("position_after", "REAL"), ("pnl", "REAL"), ("order_type", "TEXT"), ("legs", "TEXT"),
                 ("origin", "TEXT"), ("asset", "TEXT"), ("fee", "REAL")],
@@ -233,6 +234,19 @@ def order_fee(fees: dict, sig: dict):
     return round(fee, 4) if fee else None
 
 
+def clean_capital(v):
+    """Initial capital assigned to a strategy (display only: equity and return % in Order records). Empty = not set."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise ApiError(400, "Initial capital must be a number")
+    if not math.isfinite(v) or v < 0:
+        raise ApiError(400, "Initial capital must be 0 or more")
+    return v or None
+
+
 def clean_strategy(b: dict) -> dict:
     if not isinstance(b, dict):
         raise ApiError(400, "JSON object expected")
@@ -249,6 +263,7 @@ def clean_strategy(b: dict) -> dict:
         "payload_template": str(b.get("payload_template") or ""),
         "enabled": bool(b.get("enabled")),
         "fees": clean_fees(b.get("fees")),
+        "capital": clean_capital(b.get("capital")),
     }
     s["code"] = check_code(s["code"])
     if s["source"] not in SOURCES:
@@ -664,10 +679,10 @@ def api_create(_h, b, _q):
     s = clean_strategy(b)
     ts = now_iso()
     sid = db_exec("INSERT INTO strategies(name,code,source,symbol,timeframe,lookback,params,webhooks,headers,"
-                  "payload_template,enabled,fees,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  "payload_template,enabled,fees,capital,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"],
                    json.dumps(s["params"]), s["webhooks"], json.dumps(s["headers"]), s["payload_template"],
-                   int(s["enabled"]), json.dumps(s["fees"]), ts, ts))
+                   int(s["enabled"]), json.dumps(s["fees"]), s["capital"], ts, ts))
     return get_strategy(sid)
 
 
@@ -678,10 +693,12 @@ def api_update(_h, b, _q, sid):
     s = clean_strategy(b)
     # changing the market means old state / bar pointer no longer apply
     market_changed = any(old[k] != s[k] for k in ("source", "symbol", "timeframe"))
+    capital = s["capital"] if "capital" in b else old.get("capital")   # a client that doesn't send it keeps it
     db_exec("UPDATE strategies SET name=?,code=?,source=?,symbol=?,timeframe=?,lookback=?,params=?,webhooks=?,"
-            "headers=?,payload_template=?,fees=?,updated_at=? WHERE id=?",
+            "headers=?,payload_template=?,fees=?,capital=?,updated_at=? WHERE id=?",
             (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"], json.dumps(s["params"]),
-             s["webhooks"], json.dumps(s["headers"]), s["payload_template"], json.dumps(s["fees"]), now_iso(), sid))
+             s["webhooks"], json.dumps(s["headers"]), s["payload_template"], json.dumps(s["fees"]), capital,
+             now_iso(), sid))
     if market_changed:
         if has_open_position(old):
             raise ApiError(409, "Stop the strategy (closing its positions) before changing source, symbol or timeframe.")
