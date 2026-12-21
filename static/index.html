@@ -295,12 +295,120 @@ tr.odet td{background:#f7f7f3}
 .modal.pause .ic{background:#e3ebff}.modal.play .ic{background:#dcf5e5}.modal.stop .ic{background:#fde4e4}
 .modal .mb .warn{color:var(--warn)}
 .toast{background:#fff;border-color:var(--line2);border-radius:12px;box-shadow:0 10px 30px #0002}
+/* ===== Compact, collapsible sidebar · price tape · interactive clock ===== */
+.layout{grid-template-columns:232px minmax(0,1fr);transition:grid-template-columns .2s ease}
+.brand{width:232px;gap:10px;padding:0 10px 0 16px;font-size:18px;transition:width .2s ease;flex:none;box-sizing:border-box}
+.bname{white-space:nowrap;overflow:hidden}
+.side-tg{margin-left:auto;flex:none;width:32px;height:32px;border-radius:9px;border:0;background:transparent;color:#9a9a9a;display:grid;place-items:center;cursor:pointer;padding:0}
+.side-tg:hover,.side-tg:focus-visible{background:#262626;color:#fff;outline:none}
+.side-tg svg{width:20px;height:20px}
+.side-tg .chev{transition:transform .2s ease;transform-origin:14px 12px}
+aside{padding:12px 10px;gap:10px}
+aside .btn.primary{padding:8px 10px;font-size:14px}
+aside label{font-size:12px}
+aside select{padding:6px 9px;font-size:13px}
+.sitem{padding:7px 9px;padding-right:76px;border-radius:10px;gap:1px}
+.sitem .nm{font-size:14px;min-width:0}
+.sitem .nmt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sitem .sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sitem .ini{display:none}
+.pctl{right:6px;gap:4px}
+body.side-collapsed .layout{grid-template-columns:64px minmax(0,1fr)}
+body.side-collapsed .brand{width:64px;padding:0;justify-content:center}
+body.side-collapsed .brand .bname{display:none}
+body.side-collapsed .brand .mark{display:none}
+body.side-collapsed .side-tg{margin:0;color:#fff}
+body.side-collapsed .side-tg .chev{transform:scaleX(-1)}
+body.side-collapsed aside{padding:12px 8px;align-items:stretch}
+body.side-collapsed aside .side-x,body.side-collapsed aside .side-h,body.side-collapsed #newBtn .lbl,body.side-collapsed aside .empty{display:none}
+body.side-collapsed #newBtn{padding:6px 0;font-size:20px;line-height:1}
+body.side-collapsed .sitem{padding:9px 0;justify-items:center}
+body.side-collapsed .sitem .sub,body.side-collapsed .sitem .pctl,body.side-collapsed .sitem .nmt{display:none}
+body.side-collapsed .sitem .ini{display:inline;font-weight:700;font-size:13px;letter-spacing:.02em}
+body.side-collapsed .sitem .nm{flex-direction:column;gap:4px}
+
+.tape{flex:1;min-width:0;overflow:hidden;align-self:stretch;display:flex;align-items:center;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+.tape-track{display:flex;width:max-content}
+.tape-track.moving{animation:tape 60s linear infinite}
+.tape:hover .tape-track{animation-play-state:paused}
+.tape-run{display:flex;gap:26px;padding-right:26px}
+@keyframes tape{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.tape-track.moving{animation:none}.tape{overflow-x:auto}}
+.tk{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;font-size:13px}
+.tk b{font-weight:600}
+.tk i{font-style:normal;color:var(--muted);font-size:11px}
+.tk .px{font-family:var(--mono);font-size:12.5px}
+.tk em{font-style:normal;font-family:var(--mono);font-size:12px;font-weight:600;padding:1px 6px;border-radius:6px}
+.tk em.up{color:#15803d;background:#e6f7ec}.tk em.dn{color:#b91c1c;background:#fdecec}.tk em.fl{color:var(--muted)}
+.tk.dim{color:var(--muted)}
+
+.clockwrap{position:relative;flex:none}
+.clockbtn{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line2);border-radius:999px;padding:4px 6px 4px 12px;cursor:pointer;font:inherit;color:var(--text)}
+.clockbtn:hover,.clockbtn[aria-expanded="true"]{border-color:#121212}
+.clockbtn:focus-visible{outline:none;box-shadow:0 0 0 3px #ffe10088}
+.ck-t{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
+.ck-t b{font-family:var(--mono);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.ck-t i{font-style:normal;font-size:11px;color:var(--muted)}
+.ck-ny{padding-left:10px;border-left:1px solid var(--line2)}
+.ck-pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#f1f1ed;color:var(--muted)}
+.ck-cd{font-weight:400}
+.ck-dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.ck-regular{background:#e6f7ec;color:#15803d}
+.ck-regular .ck-dot{animation:p 1.6s infinite}
+.ck-pre,.ck-after{background:#fff4d6;color:#8a5a00}
+.ck-overnight{background:#e8efff;color:#1d4ed8}
+.clockpop{position:absolute;right:0;top:calc(100% + 10px);width:440px;max-width:calc(100vw - 24px);background:#fff;border-radius:18px;box-shadow:0 18px 50px #0003,0 0 0 1px #0000000d;padding:16px;z-index:60;display:grid;gap:14px;color:var(--text)}
+.cp-clocks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cp-c{background:var(--panel);border-radius:14px;padding:10px 12px;display:grid;gap:2px}
+.cp-c span{font-size:12px;color:var(--muted)}
+.cp-c b{font-family:var(--mono);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.cp-c small{font-size:12px;color:var(--muted)}
+.cp-sec{display:grid;gap:8px}
+.cp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600}
+.cp-bar{position:relative;height:14px;border-radius:7px;overflow:visible;background:#eee}
+.cp-bar span{position:absolute;top:0;bottom:0;cursor:help}
+.cp-bar span:first-child{border-radius:7px 0 0 7px}.cp-bar span:nth-last-child(2){border-radius:0 7px 7px 0}
+.cp-now{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;background:#121212;border-radius:2px;box-shadow:0 0 0 2px #fff}
+.cp-ticks{position:relative;height:14px;font-size:10.5px;color:var(--muted)}
+.cp-ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.cp-ticks span:first-child{transform:none}
+.cp-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted)}
+.cp-legend span{display:inline-flex;align-items:center;gap:5px}
+.cp-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.cp-ev{width:100%;border-collapse:collapse;font-size:12.5px}
+.cp-ev td{padding:5px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
+.cp-ev tr:last-child td{border-bottom:0}
+.cp-evn{display:inline-flex;align-items:center;gap:7px;font-weight:600}
+.cp-ev i{font-style:normal;color:var(--muted);font-size:11px}
+.cp-ev .cp-in{text-align:right;color:var(--muted)}
+.cp-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.cp-foot .seg{margin:0;flex:none}
+.cp-foot .seg button{padding:4px 12px;font-size:12.5px}
+@media (max-width:1100px){.ck-cd{display:none}}
+@media (max-width:900px){.ck-ny{display:none}}
 @media (max-width:760px){
   .layout{grid-template-columns:1fr}
   header{padding:0 12px 0 0;gap:10px}
   .brand{width:auto;font-size:16px;white-space:nowrap;padding:0 14px}
-  #clock{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  header{flex-wrap:wrap;row-gap:0;padding:0;gap:0;position:static}
+  .brand{flex:1 0 100%;min-height:54px}
+  .tape{flex:1 1 30%;height:44px;min-width:0}
+  .clockwrap{padding:0 8px 0 4px;align-self:center}
+  .clockbtn{padding:3px 4px 3px 10px;gap:6px}
+  .ck-t i,.ck-ny,.ck-cd{display:none}
+  .ck-pill{padding:3px 8px}
+  .clockpop{position:fixed;left:10px;right:10px;top:104px;width:auto;max-height:calc(100vh - 120px);overflow:auto;padding:12px}
+  .cp-c b{font-size:18px}
+  .cp-ev{font-size:12px}
+  .cp-ev td:nth-child(3){display:none}
+  .cp-foot .hint{font-size:11.5px}
   .hdr-right{display:none}
+  body.side-collapsed .layout{grid-template-columns:1fr}
+  body.side-collapsed .brand{width:auto;padding:0 10px 0 16px;justify-content:flex-start}
+  body.side-collapsed .brand .bname,body.side-collapsed .brand .mark{display:block}
+  body.side-collapsed .side-tg{margin-left:auto;color:#9a9a9a}
+  body.side-collapsed aside{display:none}
   aside{border-bottom:0}
   main{padding:16px 14px 60px}
 }
@@ -308,8 +416,13 @@ tr.odet td{background:#f7f7f3}
 </head>
 <body>
 <header>
-  <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="thg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5c76a"/><stop offset="1" stop-color="#d9892b"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#thg)"/><g stroke="#1a1306" stroke-width="1.4" stroke-linecap="round"><line x1="6.5" y1="9" x2="6.5" y2="18"/><line x1="12" y1="6.5" x2="12" y2="15.5"/><line x1="17.5" y1="4.5" x2="17.5" y2="12.5"/></g><rect x="5" y="11" width="3" height="5" rx=".6" fill="#1a1306"/><rect x="10.5" y="8.5" width="3" height="5" rx=".6" fill="#1a1306" fill-opacity=".55"/><rect x="16" y="6" width="3" height="4.5" rx=".6" fill="#1a1306"/><path d="M4 20 L9.5 15.5 L13.5 17 L20 10.5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/></svg></div>Trading Hub <small>strategy → signal → webhook</small></div>
-  <span class="chip" id="clock" title="Malaysia time · New York time"></span>
+  <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="thg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5c76a"/><stop offset="1" stop-color="#d9892b"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#thg)"/><g stroke="#1a1306" stroke-width="1.4" stroke-linecap="round"><line x1="6.5" y1="9" x2="6.5" y2="18"/><line x1="12" y1="6.5" x2="12" y2="15.5"/><line x1="17.5" y1="4.5" x2="17.5" y2="12.5"/></g><rect x="5" y="11" width="3" height="5" rx=".6" fill="#1a1306"/><rect x="10.5" y="8.5" width="3" height="5" rx=".6" fill="#1a1306" fill-opacity=".55"/><rect x="16" y="6" width="3" height="4.5" rx=".6" fill="#1a1306"/><path d="M4 20 L9.5 15.5 L13.5 17 L20 10.5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/></svg></div><span class="bname">Trading Hub <small>strategy → signal → webhook</small></span>
+    <button class="side-tg" id="sideToggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="9.5" y1="4.5" x2="9.5" y2="19.5" stroke="currentColor" stroke-width="1.6"/><path class="chev" d="M15.5 9.5 L13 12 L15.5 14.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <div class="tape" id="tape" aria-label="Market prices"><div class="tape-track" id="tapeTrack"><span class="tk dim">Loading prices…</span></div></div>
+  <div class="clockwrap">
+    <button class="clockbtn" id="clock" type="button" aria-haspopup="dialog" aria-expanded="false" title="Market clock"></button>
+    <div class="clockpop" id="clockPop" role="dialog" aria-label="Market clock" hidden></div>
+  </div>
   <div class="hdr-right" id="hdrChips"></div>
   <button class="btn sm ghost" id="tokenBtn" title="Admin token" style="display:none">🔑</button>
 </header>
@@ -317,17 +430,17 @@ tr.odet td{background:#f7f7f3}
 <div class="layout">
 <aside>
   <div style="display:flex;gap:6px">
-    <button class="btn primary" style="flex:1" id="newBtn">+ New strategy</button>
+    <button class="btn primary" style="flex:1" id="newBtn" title="New strategy">+<span class="lbl"> New strategy</span></button>
   </div>
-  <div>
+  <div class="side-x">
     <label for="exampleSel">Start from an example</label>
     <select id="exampleSel"><option value="">Choose…</option></select>
   </div>
-  <div>
+  <div class="side-x">
     <label for="optSel">Option strategy builder</label>
     <select id="optSel"><option value="">Choose a strategy…</option></select>
   </div>
-  <h2 style="margin:4px 0 0">Strategies</h2>
+  <h2 class="side-h" style="margin:4px 0 0">Strategies</h2>
   <div class="slist" id="slist"><div class="empty">Nothing saved yet.</div></div>
 </aside>
 
@@ -1034,8 +1147,8 @@ async function loadList(){
   if (!LIST.length) { el.innerHTML = '<div class="empty">Nothing saved yet.</div>'; renderStatus(); return; }
   el.innerHTML = LIST.map(s => {
     const st = stratState(s);
-    return `<div class="sitem ${s.id === CUR ? 'active' : ''}" data-id="${s.id}" title="${esc(s.last_error || st.t)}">
-      <div class="nm"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span>${esc(s.name)}</div>
+    return `<div class="sitem ${s.id === CUR ? 'active' : ''}" data-id="${s.id}" title="${esc(s.name + ' · ' + (s.last_error || st.t))}">
+      <div class="nm"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span><span class="nmt">${esc(s.name)}</span><span class="ini">${esc(initials(s.name))}</span></div>
       <div class="sub">${esc(s.symbol)} · ${esc(s.timeframe)} · ${esc((META.sources.find(x => x.id === s.source) || {}).label || s.source)}</div>
       <div class="sub"><span class="st-${st.k}">${st.t}</span> · pos ${esc(s.position)}</div>
       <div class="pctl">${ctlButtons(s)}</div></div>`;
@@ -1134,19 +1247,116 @@ function stratState(s){
 // Nasdaq 23/5 (New York time): Day 4:00 AM-8:00 PM (pre-market, regular 9:30-4:00, after-hours),
 // pause 8-9 PM, Overnight 9 PM-4 AM. The week runs Sunday 9 PM to Friday 8 PM. Holidays are not checked.
 function usSession(wd, hm){
-  if (wd === 6 || (wd === 0 && hm < 1260) || (wd === 5 && hm >= 1200)) return {t:'closed', c:'var(--muted)'};
-  if (hm >= 1200 && hm < 1260) return {t:'paused · overnight opens 9 PM', c:'var(--muted)'};
-  if (hm >= 1260 || hm < 240) return {t:'open · overnight', c:'var(--info)'};
-  if (hm < 570) return {t:'open · pre-market', c:'var(--accent)'};
-  if (hm < 960) return {t:'open · regular', c:'var(--up)'};
-  return {t:'open · after-hours', c:'var(--accent)'};
+  if (wd === 6 || (wd === 0 && hm < 1260) || (wd === 5 && hm >= 1200)) return {k:'closed', s:'Closed', t:'closed', c:'var(--muted)'};
+  if (hm >= 1200 && hm < 1260) return {k:'paused', s:'Paused', t:'paused · overnight opens 9 PM', c:'var(--muted)'};
+  if (hm >= 1260 || hm < 240) return {k:'overnight', s:'Overnight', t:'open · overnight', c:'var(--info)'};
+  if (hm < 570) return {k:'pre', s:'Pre-market', t:'open · pre-market', c:'var(--warn)'};
+  if (hm < 960) return {k:'regular', s:'Regular', t:'open · regular', c:'var(--up)'};
+  return {k:'after', s:'After-hours', t:'open · after-hours', c:'var(--warn)'};
+}
+const initials = n => (String(n).match(/[A-Za-z0-9]+/g) || ['?']).slice(0, 2).map(w => /^\d+$/.test(w) ? w.slice(0, 2) : w[0]).join('').toUpperCase().slice(0, 3);
+let CLOCK24 = false; try { CLOCK24 = localStorage.getItem('th_clock24') === '1'; } catch(e) {}
+const _nyParts = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', weekday:'short', hour:'numeric', minute:'numeric', second:'numeric', hourCycle:'h23'});
+const _WD = {Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6};
+function nyNow(now){
+  const p = Object.fromEntries(_nyParts.formatToParts(now).map(x => [x.type, x.value]));
+  return {wd:_WD[p.weekday], hm:(+p.hour % 24) * 60 + +p.minute, sec:+p.second};
+}
+const _clkF = {};
+function clk(tz, opt){   // cached formatter that follows the 12h/24h choice
+  const key = tz + JSON.stringify(opt) + CLOCK24;
+  return _clkF[key] || (_clkF[key] = new Intl.DateTimeFormat('en-US', {timeZone:tz, hourCycle: CLOCK24 ? 'h23' : 'h12', ...opt}));
+}
+const tfmt = (d, tz, sec) => clk(tz, {hour: CLOCK24 ? '2-digit' : 'numeric', minute:'2-digit', ...(sec ? {second:'2-digit'} : {})}).format(d);
+const dur = m => { m = Math.max(0, Math.round(m)); const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${String(mm).padStart(2, '0')}m` : `${mm}m`; };
+// Session changes from now on (all boundaries fall on :00 or :30 New York time)
+function sessionEvents(now, n){
+  const ny = nyNow(now), out = [];
+  let cur = usSession(ny.wd, ny.hm), wd = ny.wd, hm = ny.hm - ny.hm % 30, ahead = -(ny.hm % 30) - ny.sec / 60;
+  for (let i = 0; i < 48 * 8 && out.length < n; i++){
+    hm += 30; ahead += 30;
+    if (hm >= 1440){ hm -= 1440; wd = (wd + 1) % 7; }
+    const nx = usSession(wd, hm);
+    if (nx.k !== cur.k){ out.push({at:new Date(now.getTime() + ahead * 60000), mins:ahead, from:cur, to:nx}); cur = nx; }
+  }
+  return out;
+}
+const _SEGC = {closed:'#d6d6d0', paused:'#bdbdb6', overnight:'#93b4f5', pre:'#f3c969', regular:'#34c27a', after:'#f3c969'};
+function sessionBar(wd){  // one New York day as coloured segments
+  const segs = [];
+  for (let t = 0; t < 1440; t += 30){
+    const k = usSession(wd, t).k, last = segs[segs.length - 1];
+    if (last && last.k === k) last.e = t + 30; else segs.push({k, b:t, e:t + 30});
+  }
+  return segs;
 }
 function tickClock(){
-  const now = new Date();
-  const ny = new Date(now.toLocaleString('en-US', {timeZone:'America/New_York'}));
-  const hm = ny.getHours() * 60 + ny.getMinutes(), wd = ny.getDay();
-  const m = usSession(wd, hm);
-  $('#clock').innerHTML = `${ampm(_fMYshort.format(now))} MYT · ${_fNY.format(now)} NY · <span style="color:${m.c}">US market ${m.t}</span>`;
+  const now = new Date(), ny = nyNow(now), m = usSession(ny.wd, ny.hm), nx = sessionEvents(now, 1)[0];
+  const open = m.k !== 'closed' && m.k !== 'paused';
+  const verb = !nx ? '' : !open ? 'opens in' : (m.k === 'regular' || nx.to.k === 'closed' || nx.to.k === 'paused') ? 'closes in' : `${nx.to.s.toLowerCase()} in`;
+  const btn = $('#clock');
+  btn.innerHTML = `<span class="ck-t"><b>${tfmt(now, TZ, true)}</b><i>MYT</i></span>`
+    + `<span class="ck-t ck-ny"><b>${tfmt(now, 'America/New_York')}</b><i>NY</i></span>`
+    + `<span class="ck-pill ck-${m.k}"><span class="ck-dot"></span>${m.s}${nx ? `<span class="ck-cd"> · ${verb} ${dur(nx.mins)}</span>` : ''}</span>`;
+  btn.title = `US market ${m.t}` + (nx ? ` · ${nx.to.s} at ${tfmt(nx.at, 'America/New_York')} NY (${tfmt(nx.at, TZ)} MYT)` : '');
+  if (!$('#clockPop').hidden) renderClockPop(now);
+}
+function renderClockPop(now){
+  now = now || new Date();
+  const ny = nyNow(now), m = usSession(ny.wd, ny.hm), ev = sessionEvents(now, 5);
+  const dMY = clk(TZ, {weekday:'long', day:'numeric', month:'long', year:'numeric'}).format(now);
+  const dNY = clk('America/New_York', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).format(now);
+  const segs = sessionBar(ny.wd), pos = (ny.hm + ny.sec / 60) / 14.4;
+  const lbl = t => { const h = Math.floor(t / 60), mm = t % 60; return CLOCK24 ? `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}` : `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`; };
+  $('#clockPop').innerHTML = `
+    <div class="cp-clocks">
+      <div class="cp-c"><span>Kuala Lumpur · MYT</span><b>${tfmt(now, TZ, true)}</b><small>${dMY}</small></div>
+      <div class="cp-c"><span>New York · ${clk('America/New_York', {timeZoneName:'short'}).formatToParts(now).find(x => x.type === 'timeZoneName').value}</span><b>${tfmt(now, 'America/New_York', true)}</b><small>${dNY}</small></div>
+    </div>
+    <div class="cp-sec"><div class="cp-h">US market today (New York time) <span class="ck-pill ck-${m.k}"><span class="ck-dot"></span>${m.s}</span></div>
+      <div class="cp-bar">${segs.map(g => `<span style="left:${g.b / 14.4}%;width:${(g.e - g.b) / 14.4}%;background:${_SEGC[g.k]}" title="${usSession(ny.wd, g.b).s} · ${lbl(g.b)}–${lbl(g.e % 1440)} NY"></span>`).join('')}
+        <i class="cp-now" style="left:${pos}%"></i></div>
+      <div class="cp-ticks">${[0, 240, 570, 960, 1200, 1260].map(t => `<span style="left:${t / 14.4}%">${lbl(t)}</span>`).join('')}</div>
+      <div class="cp-legend">${[['overnight', 'Overnight'], ['pre', 'Pre / After'], ['regular', 'Regular'], ['paused', 'Paused'], ['closed', 'Closed']].map(([k, n]) => `<span><i style="background:${_SEGC[k]}"></i>${n}</span>`).join('')}</div>
+    </div>
+    <div class="cp-sec"><div class="cp-h">Coming up</div>
+      <table class="cp-ev">${ev.map(e => `<tr><td><span class="cp-evn"><span class="ck-dot" style="background:${_SEGC[e.to.k]}"></span>${e.to.s}</span></td><td>${clk(TZ, {weekday:'short'}).format(e.at)} ${tfmt(e.at, TZ)} <i>MYT</i></td><td>${tfmt(e.at, 'America/New_York')} <i>NY</i></td><td class="cp-in">in ${dur(e.mins)}</td></tr>`).join('')}</table>
+    </div>
+    <div class="cp-foot"><div class="seg" id="ck24"><button type="button" class="${CLOCK24 ? '' : 'on'}" data-v="0">12h</button><button type="button" class="${CLOCK24 ? 'on' : ''}" data-v="1">24h</button></div>
+      <span class="hint">US holidays are not checked.</span></div>`;
+  $('#ck24').querySelectorAll('button').forEach(b => b.onclick = e => {
+    e.stopPropagation(); CLOCK24 = b.dataset.v === '1'; try { localStorage.setItem('th_clock24', b.dataset.v); } catch(_) {} tickClock(); renderClockPop();
+  });
+}
+function toggleClockPop(show){
+  const pop = $('#clockPop'); show = show === undefined ? pop.hidden : show;
+  pop.hidden = !show; $('#clock').setAttribute('aria-expanded', show);
+  if (show) renderClockPop();
+}
+// ---- price tape ----
+const tkFmt = v => v === null || v === undefined ? '–' : v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:2, minimumFractionDigits:2}) : v.toFixed(2);
+let _tapeSig = '';
+async function loadTicker(){
+  let r; try { r = await api('/api/ticker'); } catch(e) { r = {items:[], errors:[String(e.message || e)]}; }
+  const items = r.items || [];
+  const html = items.length ? items.map(x => {
+    const c = x.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl';
+    return `<span class="tk" title="${esc(x.name)} (${esc(x.symbol)})${x.kind === 'stock' ? ' · IEX price, change vs previous close' : ' · 24h change'}"><b>${esc(x.name === x.symbol ? x.symbol : x.name)}</b>${x.name === x.symbol ? '' : `<i>${esc(x.symbol)}</i>`}<span class="px">${tkFmt(x.last)}</span><em class="${dir}">${c === null || c === undefined ? '' : (c > 0 ? '▲ +' : c < 0 ? '▼ ' : '') + c.toFixed(2) + '%'}</em></span>`;
+  }).join('') : `<span class="tk dim" title="${esc((r.errors || []).join(' · '))}">Prices unavailable</span>`;
+  if (html === _tapeSig) return;
+  _tapeSig = html;
+  const tr = $('#tapeTrack');
+  tr.innerHTML = `<div class="tape-run">${html}</div>` + (items.length ? `<div class="tape-run" aria-hidden="true">${html}</div>` : '');
+  tr.classList.toggle('moving', !!items.length);
+  requestAnimationFrame(() => { const w = tr.firstElementChild.offsetWidth; tr.style.animationDuration = Math.max(20, w / 45) + 's'; });
+}
+// ---- collapsible sidebar ----
+function setSide(collapsed){
+  document.body.classList.toggle('side-collapsed', collapsed);
+  const b = $('#sideToggle'); b.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar'; b.setAttribute('aria-label', b.title);
+  b.setAttribute('aria-expanded', !collapsed);
+  try { localStorage.setItem('th_side', collapsed ? '1' : '0'); } catch(e) {}
 }
 const fmtN = v => v === null || v === undefined || v === '' ? '' : (typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(2) : +v.toPrecision(6)) : v);
 
@@ -1711,7 +1921,14 @@ $('#oScope').onclick = e => { const b = e.target.closest('[data-scope]'); if (!b
   OSCOPE = b.dataset.scope; $('#oScope').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadHistory().catch(err => toast(err.message, 'bad')); };
 $('#oStatus').onchange = renderOrders; $('#oKind').onchange = renderOrders;
 $('#oCsv').onclick = exportOrdersCsv;
-tickClock(); setInterval(tickClock, 20000);
+tickClock(); setInterval(tickClock, 1000);
+loadTicker(); setInterval(loadTicker, 30000);
+$('#clock').onclick = e => { e.stopPropagation(); toggleClockPop(); };
+$('#clockPop').onclick = e => e.stopPropagation();
+document.addEventListener('click', () => toggleClockPop(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#clockPop').hidden){ toggleClockPop(false); $('#clock').focus(); } });
+try { setSide(localStorage.getItem('th_side') === '1'); } catch(e) {}
+$('#sideToggle').onclick = () => setSide(!document.body.classList.contains('side-collapsed'));
 setInterval(() => { if (META) { loadList().catch(() => {}); loadHistory().catch(() => {}); } }, 15000);
 boot();
 </script>

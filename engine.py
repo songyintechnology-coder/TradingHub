@@ -263,6 +263,70 @@ def _binance_ranked(futures: bool) -> list[dict]:
     return out
 
 
+# Price tape shown in the page header. US index ETFs stand in for the indices (Alpaca IEX feed),
+# crypto comes from Binance (Alpaca crypto if Binance is blocked). Tiger is not used: it is rate-limited.
+TICKER_STOCKS = [("SPY", "S&P 500"), ("QQQ", "Nasdaq 100"), ("DIA", "Dow 30"), ("IWM", "Russell 2000"),
+                 ("TQQQ", "TQQQ"), ("SOXX", "Semis"), ("GLD", "Gold"), ("TLT", "20Y Bonds")]
+TICKER_CRYPTO = [("BTCUSDT", "Bitcoin"), ("ETHUSDT", "Ethereum")]
+
+
+def _ticker_item(sym, name, last, prev, kind):
+    last = float(last) if last else None
+    prev = float(prev) if prev else None
+    chg = last - prev if last is not None and prev else None
+    return {"symbol": sym, "name": name, "kind": kind, "last": last,
+            "change": chg, "change_pct": chg / prev * 100 if chg is not None else None}
+
+
+def _parse_stock_snaps(snaps: dict) -> list:
+    out = []
+    for sym, name in TICKER_STOCKS:
+        s = snaps.get(sym)
+        if not s:
+            continue
+        day, prevbar = s.get("dailyBar") or {}, s.get("prevDailyBar") or {}
+        last = (s.get("latestTrade") or {}).get("p") or day.get("c")
+        # after a new session's daily bar starts, compare with yesterday's close
+        out.append(_ticker_item(sym, name, last, prevbar.get("c"), "stock"))
+    return out
+
+
+def fetch_ticker() -> dict:
+    items, errors = [], []
+    if _alpaca_headers():
+        try:
+            snaps = _get(f"{ALPACA_DATA}/v2/stocks/snapshots",
+                         {"symbols": ",".join(s for s, _ in TICKER_STOCKS), "feed": "iex"}, _alpaca_headers())
+            items += _parse_stock_snaps(snaps.get("snapshots", snaps) if isinstance(snaps, dict) else {})
+        except Exception as e:
+            errors.append(f"stocks: {e}"[:200])
+    else:
+        errors.append("stocks: no Alpaca keys")
+    try:
+        rows = _get(f"{BINANCE_SPOT}/api/v3/ticker/24hr",
+                    {"symbols": json.dumps([s for s, _ in TICKER_CRYPTO], separators=(",", ":"))})
+        by = {r["symbol"]: r for r in rows}
+        for sym, name in TICKER_CRYPTO:
+            r = by.get(sym)
+            if r:
+                # 24h change, same as Binance's priceChangePercent
+                items.append(_ticker_item(sym[:-4], name, r["lastPrice"],
+                                          float(r["lastPrice"]) - float(r["priceChange"]), "crypto"))
+    except Exception as e:
+        try:  # Binance blocked -> Alpaca crypto
+            pairs = [s[:-4] + "/USD" for s, _ in TICKER_CRYPTO]
+            snaps = _get(f"{ALPACA_DATA}/v1beta3/crypto/us/snapshots", {"symbols": ",".join(pairs)},
+                         _alpaca_headers()).get("snapshots") or {}
+            for (sym, name), p in zip(TICKER_CRYPTO, pairs):
+                s = snaps.get(p)
+                if s:
+                    items.append(_ticker_item(sym[:-4], name, (s.get("latestTrade") or {}).get("p"),
+                                              (s.get("prevDailyBar") or {}).get("c"), "crypto"))
+        except Exception as e2:
+            errors.append(f"crypto: {e} / {e2}"[:200])
+    return {"items": items, "errors": errors, "time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
 def hot_symbols(source: str, n: int = 10) -> dict:
     """Top-n cryptos by 24h USDT volume (Binance), shaped for the chosen source."""
     futures = source == "binance_futures"

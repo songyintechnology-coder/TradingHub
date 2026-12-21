@@ -48,7 +48,7 @@ _load_env(BASE / ".env")
 
 import requests  # noqa: E402
 
-from engine import REGULAR_HOURS_SOURCES, SOURCES, TF_SECONDS, hot_symbols, us_regular_hours  # noqa: E402
+from engine import REGULAR_HOURS_SOURCES, SOURCES, TF_SECONDS, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8090"))
@@ -753,6 +753,18 @@ def api_webhook_test(_h, b, _q):
 _hot_cache: dict[str, tuple[float, dict]] = {}
 
 
+_ticker_cache = {"t": 0.0, "res": None}
+_ticker_lock = threading.Lock()
+
+
+def api_ticker(_h, _b, _q):
+    """Header price tape; shared by every open page, so it is cached for 20 s."""
+    with _ticker_lock:
+        if _ticker_cache["res"] is None or time.time() - _ticker_cache["t"] > 20:
+            _ticker_cache["res"], _ticker_cache["t"] = fetch_ticker(), time.time()
+        return _ticker_cache["res"]
+
+
 def api_hot(_h, _b, q):
     source = (q.get("source") or ["binance_spot"])[0]
     if source not in ("binance_spot", "binance_futures", "alpaca_crypto"):
@@ -792,6 +804,7 @@ ROUTES = [
     ("POST", r"/api/webhook-test", api_webhook_test),
     ("GET", r"/api/signals", api_signals),
     ("GET", r"/api/hot-symbols", api_hot),
+    ("GET", r"/api/ticker", api_ticker),
 ]
 
 
