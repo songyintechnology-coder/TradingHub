@@ -1338,7 +1338,7 @@ function toggleClockPop(show){
 const tkFmt = v => v === null || v === undefined ? '–' : v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:2, minimumFractionDigits:2}) : v.toFixed(2);
 let _tapeSig = '';
 async function loadTicker(){
-  let r; try { r = await api('/api/ticker'); } catch(e) { r = {items:[], errors:[String(e.message || e)]}; }
+  let r; try { r = await api('ticker'); } catch(e) { r = {items:[], errors:[String(e.message || e)]}; }
   const items = r.items || [];
   const html = items.length ? items.map(x => {
     const c = x.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl';
