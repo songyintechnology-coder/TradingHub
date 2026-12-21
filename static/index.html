@@ -495,7 +495,7 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
     </div>
     <div class="stats" id="oStats"></div>
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Time (MYT)</th><th>Strategy</th><th>Type</th><th>Action</th><th>Symbol</th><th>Qty</th><th>Price</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr></thead>
+      <thead id="histHead"></thead>
       <tbody id="hist"><tr><td colspan="11" class="empty">No orders yet.</td></tr></tbody>
     </table></div>
     <div class="hint">Every signal is recorded as an order: sent, failed, or skipped while paused. P&amp;L is realized profit from the signal prices (average-cost; options ×100), after the fees set on the strategy (the entry fee is part of the cost) and before slippage — your broker's fills may differ.</div>
@@ -1524,8 +1524,13 @@ function pnlBasis(r){
   return closed > 0 && basis > 0 ? basis : null;
 }
 const pnlPct = r => { const k = pnlBasis(r); return k ? r.pnl / k * 100 : null; };
+// order value: qty x price (x100 for options); blank when the order has no price
+const orderAmount = r => { const q = Math.abs(+r.qty), px = +r.price;
+  return r.price == null || r.price === '' || !isFinite(q) || !isFinite(px) || !q ? null : q * px * (r.asset === 'option' ? 100 : 1); };
+const fmtAmt = v => v == null ? '' : v.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 function renderOrders(){
-  const rows = filteredOrders(), all = ORDERS;
+  const rows = filteredOrders(), all = ORDERS, showStrat = OSCOPE === 'all', NC = showStrat ? 12 : 11;
+  $('#histHead').innerHTML = `<tr><th>Time (MYT)</th><th>Symbol</th>${showStrat ? '<th>Strategy</th>' : ''}<th>Type</th><th>Action</th><th>Qty</th><th>Price</th><th title="Qty × price (× 100 for options)">Amount</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr>`;
   const sent = all.filter(r => r.status === 'sent' || r.status === 'failed' || r.status === 'no_webhook');
   const pnl = all.reduce((t, r) => t + (r.pnl || 0), 0), closes = all.filter(r => r.pnl != null);
   const wins = closes.filter(r => r.pnl > 0).length;
@@ -1539,7 +1544,7 @@ function renderOrders(){
     ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span>${v}</div>`).join('');
   if (!rows.length) {
-    $('#hist').innerHTML = `<tr><td colspan="11" class="empty">${!CUR && OSCOPE === 'cur' ? 'Save a strategy to see its orders.' : 'No orders yet.'}</td></tr>`;
+    $('#hist').innerHTML = `<tr><td colspan="${NC}" class="empty">${!CUR && OSCOPE === 'cur' ? 'Save a strategy to see its orders.' : 'No orders yet.'}</td></tr>`;
     return;
   }
   $('#hist').innerHTML = rows.slice(0, 300).map(r => {
@@ -1547,14 +1552,17 @@ function renderOrders(){
     const legs = (r.legs || []).map(l => `<span class="leg ${l.side === 'buy' ? 'b' : 's'}">${esc((l.side || '').toUpperCase())} ${esc(l.ratio_qty || 1)}× ${esc(l.type || '')} ${esc(l.strike ?? '')}</span>`).join('');
     const dl = (r.deliveries || []).map(d => `<div class="mono" style="font-size:12px">${d.ok ? '✓' : '✗'} ${esc(d.status ?? 'ERR')} ${esc(d.url)}<br><span style="color:var(--muted)">${esc((d.response || '').slice(0, 300))}</span></div>`).join('');
     const pos = r.position_before != null ? `${fmtN(r.position_before)} → ${fmtN(r.position_after)}` : '';
-    return `<tr class="orow" data-id="${r.id}"><td class="mono">${esc(fmtT(r.created_at))}</td><td>${esc(r.strategy_name)}</td>
+    const amt = orderAmount(r);
+    return `<tr class="orow" data-id="${r.id}"><td class="mono">${esc(fmtT(r.created_at))}</td>
+      <td class="mono">${esc(r.symbol)}${r.legs ? ` <span style="color:var(--dim)">(${r.legs.length} legs)</span>` : ''}</td>
+      ${showStrat ? `<td>${esc(r.strategy_name)}</td>` : ''}
       <td>${r.kind ? `<span class="kind ${esc(r.kind)}">${esc(r.kind.toUpperCase())}</span>` : ''}</td>
       <td><span class="badge ${cls}">${esc(act)}</span></td>
-      <td class="mono">${esc(r.symbol)}${r.legs ? ` <span style="color:var(--dim)">(${r.legs.length} legs)</span>` : ''}</td>
-      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td><td class="mono">${pnlTxt(r.pnl, pnlPct(r), r.fee ? 'after fees' : '')}${r.fee ? `<br><small style="color:var(--dim)">fee ${fmtN(+r.fee.toFixed(2))}</small>` : ''}</td>
+      <td class="mono">${esc(r.qty)}</td><td class="mono">${esc(fmtN(r.price))}</td>
+      <td class="mono"${amt != null && r.asset === 'option' ? ' title="× 100 per option contract"' : ''}>${fmtAmt(amt)}</td><td class="mono">${pnlTxt(r.pnl, pnlPct(r), r.fee ? 'after fees' : '')}${r.fee ? `<br><small style="color:var(--dim)">fee ${fmtN(+r.fee.toFixed(2))}</small>` : ''}</td>
       <td class="mono">${esc(pos)}</td><td><span class="ost ${esc(r.status || '')}">${esc((r.status || '').replace('_', ' ').toUpperCase())}</span></td>
       <td style="color:var(--muted);font-size:12px">${esc(ORIGIN[r.origin] || r.origin || '')}</td></tr>
-      <tr class="odet" data-for="${r.id}" ${OPEN_DET.has(String(r.id)) ? '' : 'hidden'}><td colspan="11"><div class="grid2">
+      <tr class="odet" data-for="${r.id}" ${OPEN_DET.has(String(r.id)) ? '' : 'hidden'}><td colspan="${NC}"><div class="grid2">
         <div>${r.reason ? `<p style="margin:0 0 6px"><b>Reason:</b> ${esc(r.reason)}</p>` : ''}
           ${legs ? `<div class="legs" style="margin-bottom:6px"><div class="lrow">${legs}</div></div>` : ''}
           <p style="margin:0 0 6px;color:var(--muted);font-size:12px">Bar ${esc(barT(r.bar_time, r.asset === 'stock' || r.asset === 'option' ? 'alpaca_stock' : 'x'))} · order ${esc(r.order_type || '')} · #${r.id}</p>
@@ -1569,9 +1577,9 @@ function renderOrders(){
 function exportOrdersCsv(){
   const rows = filteredOrders();
   if (!rows.length) { toast('No orders to export'); return; }
-  const cols = ['time_myt','strategy','type','action','symbol','qty','price','fee','pnl','pnl_pct','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
+  const cols = ['time_myt','symbol','strategy','type','action','qty','price','amount','fee','pnl','pnl_pct','position_before','position_after','status','via','reason','order_type','legs','bar_time_utc','webhook_status','payload'];
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.strategy_name, r.kind, r.action, r.symbol, r.qty, r.price, r.fee, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
+  const lines = [cols.join(',')].concat(rows.map(r => [fmtT(r.created_at), r.symbol, r.strategy_name, r.kind, r.action, r.qty, r.price, orderAmount(r) == null ? '' : orderAmount(r).toFixed(2), r.fee, r.pnl, pnlPct(r) == null ? '' : pnlPct(r).toFixed(2),
     r.position_before, r.position_after, r.status, r.origin, r.reason, r.order_type,
     (r.legs || []).map(l => `${l.side} ${l.ratio_qty || 1}x ${l.symbol}`).join(' | '), r.bar_time,
     (r.deliveries || []).map(d => d.status ?? 'ERR').join(' | '), r.payload].map(q).join(',')));
