@@ -48,7 +48,7 @@ _load_env(BASE / ".env")
 
 import requests  # noqa: E402
 
-from engine import REGULAR_HOURS_SOURCES, SOURCES, TF_SECONDS, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
+from engine import ALPACA_DATA, REGULAR_HOURS_SOURCES, SOURCES, TIGER_BARS, TF_SECONDS, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8090"))
@@ -647,6 +647,12 @@ def api_meta(_h, _b, _q):
         "timeframes": list(TF_SECONDS),
         "alpaca_keys": bool(os.getenv("ALPACA_KEY_ID") and os.getenv("ALPACA_SECRET_KEY")),
         "auth": bool(ADMIN_TOKEN), "scheduler": SCHEDULER_ON, "server_time": now_iso(),
+        # for the header chips' detail cards: no secret is sent, only the last 4 characters of the key ID
+        "alpaca": {"key_hint": (os.getenv("ALPACA_KEY_ID") or "")[-4:],
+                   "data_host": ALPACA_DATA.split("//")[-1], "feed": os.getenv("ALPACA_FEED", "iex"),
+                   "options_feed": os.getenv("ALPACA_OPTIONS_FEED", "indicative")},
+        "settle_seconds": SETTLE_SECONDS, "regular_hours_sources": sorted(REGULAR_HOURS_SOURCES),
+        "tiger_bars": bool(TIGER_BARS),
     }
 
 

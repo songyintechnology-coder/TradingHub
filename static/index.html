@@ -385,6 +385,30 @@ body.side-collapsed .sitem .nm{flex-direction:column;gap:4px}
 .cp-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .cp-foot .seg{margin:0;flex:none}
 .cp-foot .seg button{padding:4px 12px;font-size:12.5px}
+
+.hchip{position:relative}
+.hchip .chip{cursor:pointer;font:inherit;font-family:var(--mono);font-size:12px}
+.hchip .chip:hover,.hchip .chip[aria-expanded="true"]{filter:brightness(.97);box-shadow:0 0 0 3px #0000000a}
+.hpop{position:absolute;right:0;top:calc(100% + 10px);width:400px;max-width:calc(100vw - 24px);background:#fff;border-radius:16px;box-shadow:0 18px 50px #0003,0 0 0 1px #0000000d;padding:14px 16px;z-index:60;display:grid;gap:9px;font-size:13px;color:var(--text);text-align:left}
+.hpop::before{content:'';position:absolute;left:0;right:0;top:-12px;height:12px}
+.hp-h{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:14px}
+.hp-p{margin:0;color:var(--muted);line-height:1.45}
+.hp-r{display:grid;grid-template-columns:96px 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.hp-r>span:first-child{color:var(--muted)}
+.hp-r code,.hpop code{font-family:var(--mono);font-size:12px;background:#f1f1ed;padding:1px 5px;border-radius:5px}
+.hpop .good{color:#15803d;font-weight:600}.hpop .bad{color:var(--down)}.hpop .muted{color:var(--muted)}
+.hp-sub{font-weight:600;margin-top:2px}
+.hp-u{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.hp-u li{display:flex;align-items:center;gap:7px}
+.hp-u i{font-style:normal;color:var(--muted);font-size:12px}
+.hp-t{width:100%;border-collapse:collapse;font-size:12.5px}
+.hp-t th{text-align:left;font-size:11px;color:var(--muted);font-weight:500;padding:3px 4px;letter-spacing:.03em}
+.hp-t td{padding:5px 4px;border-top:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+.hp-n{display:flex;align-items:center;gap:7px;max-width:170px}
+.hp-n>span:last-child{overflow:hidden;text-overflow:ellipsis}
+.hp-foot{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.hp-foot>span{display:inline-flex;align-items:center;gap:5px}
+.hp-note{margin:0;font-size:12px;color:var(--muted);background:var(--panel);border-radius:10px;padding:7px 10px}
 @media (max-width:1100px){.ck-cd{display:none}}
 @media (max-width:900px){.ck-ny{display:none}}
 @media (max-width:760px){
@@ -950,6 +974,7 @@ const TEMPLATE = `{
 }`;
 
 const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let TOKEN = ''; try { TOKEN = localStorage.getItem('psh_token') || ''; } catch(e) {}
 let META = null, LIST = [], CUR = null, editor = null, chart = null, cseries = null;
@@ -1336,9 +1361,10 @@ function toggleClockPop(show){
 }
 // ---- price tape ----
 const tkFmt = v => v === null || v === undefined ? '–' : v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:2, minimumFractionDigits:2}) : v.toFixed(2);
-let _tapeSig = '';
+let _tapeSig = '', LAST_TICKER = null, LAST_TICKER_AT = 0;
 async function loadTicker(){
   let r; try { r = await api('ticker'); } catch(e) { r = {items:[], errors:[String(e.message || e)]}; }
+  LAST_TICKER = r; LAST_TICKER_AT = Date.now();
   const items = r.items || [];
   const html = items.length ? items.map(x => {
     const c = x.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl';
@@ -1351,6 +1377,78 @@ async function loadTicker(){
   tr.classList.toggle('moving', !!items.length);
   requestAnimationFrame(() => { const w = tr.firstElementChild.offsetWidth; tr.style.animationDuration = Math.max(20, w / 45) + 's'; });
 }
+// ---- header chips: point at one (or tap it) for a detail card ----
+const _hchip = (k, cls, label) => `<div class="hchip" data-k="${k}"><button type="button" class="chip ${cls}" aria-haspopup="dialog" aria-expanded="false">${label}</button><div class="hpop" role="dialog" hidden></div></div>`;
+function renderHdrChips(){
+  if (!META) return;
+  $('#hdrChips').innerHTML = _hchip('sched', META.scheduler ? 'ok' : 'warn', `scheduler ${META.scheduler ? 'on' : 'off'}`)
+    + _hchip('alpaca', META.alpaca_keys ? 'ok' : 'warn', `alpaca ${META.alpaca_keys ? 'keys ✓' : 'no keys'}`)
+    + (META.auth ? _hchip('token', 'ok', 'token ✓') : '');
+  $('#hdrChips').querySelectorAll('.hchip').forEach(w => {
+    let t;
+    const open = () => { clearTimeout(t); closeHchips(w); fillHchip(w); w.querySelector('.hpop').hidden = false; w.querySelector('.chip').setAttribute('aria-expanded', 'true'); };
+    const close = () => { t = setTimeout(() => { w.querySelector('.hpop').hidden = true; w.querySelector('.chip').setAttribute('aria-expanded', 'false'); }, 180); };
+    w.onmouseenter = e => { if (matchMedia('(hover:hover)').matches) open(); };
+    w.onmouseleave = e => { if (matchMedia('(hover:hover)').matches) close(); };
+    w.querySelector('.chip').onclick = e => { e.stopPropagation(); w.querySelector('.hpop').hidden ? open() : (clearTimeout(t), w.querySelector('.hpop').hidden = true); };
+    w.querySelector('.chip').onfocus = () => open();
+    w.querySelector('.hpop').onclick = e => e.stopPropagation();
+  });
+}
+function closeHchips(except){ $$('.hchip').forEach(w => { if (w !== except){ w.querySelector('.hpop').hidden = true; w.querySelector('.chip').setAttribute('aria-expanded', 'false'); } }); }
+const tfSec = tf => { const m = /^(\d+)\s*([mhdw])$/i.exec(tf || ''); return m ? +m[1] * {m:60, h:3600, d:86400, w:604800}[m[2].toLowerCase()] : 300; };
+const srcLabel = id => ((META && META.sources.find(x => x.id === id)) || {}).label || id;
+const hrow = (k, v) => `<div class="hp-r"><span>${k}</span><span>${v}</span></div>`;
+function fillHchip(w){
+  const pop = w.querySelector('.hpop'), k = w.dataset.k, now = new Date();
+  if (k === 'sched'){
+    const ny = nyNow(now), sess = usSession(ny.wd, ny.hm), regOpen = sess.k === 'regular' || (sess.k === 'after' && ny.hm < 970);
+    const regNext = sessionEvents(now, 8).find(e => e.to.k === 'regular');
+    const rows = LIST.map(s => {
+      const st = stratState(s), live = st.k !== 'stopped' && !(st.k === 'error' && (s.status || (s.enabled ? 'live' : 'stopped')) === 'stopped');
+      let next;
+      if (!META.scheduler) next = 'Run now only';
+      else if (!live) next = '<span class="muted">not scheduled</span>';
+      else if ((META.regular_hours_sources || []).includes(s.source) && !regOpen) next = `waits for 9:30 AM NY${regNext ? ` · in ${dur(regNext.mins)}` : ''}`;
+      else {
+        const step = Math.min(tfSec(s.timeframe), 900), at = (Math.floor(now / 1000 / step) + 1) * step + (META.settle_seconds || 5);
+        const left = Math.max(0, Math.round(at - now / 1000));
+        next = `${tfmt(new Date(at * 1000), TZ, true)} · in ${left >= 60 ? Math.floor(left / 60) + 'm ' : ''}${left % 60}s`;
+      }
+      return `<tr><td><span class="hp-n"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span><span>${esc(s.name)}</span></span></td><td>${esc(s.timeframe)}</td><td>${s.running ? '<b>running…</b>' : next}</td></tr>`;
+    }).join('');
+    const cnt = k2 => LIST.filter(s => stratState(s).k === k2).length;
+    pop.innerHTML = `<div class="hp-h">Scheduler <span class="ck-pill ${META.scheduler ? 'ck-regular' : ''}"><span class="ck-dot"></span>${META.scheduler ? 'On' : 'Off'}</span></div>
+      <p class="hp-p">${META.scheduler ? `Runs every live or paused strategy ${META.settle_seconds || 5} s after each candle closes. Paused strategies still run, but their orders are skipped.` : 'Strategies run only when you press <b>Run now &amp; send</b>. Set SCHEDULER=1 on the server to run them on every candle.'}</p>
+      ${LIST.length ? `<table class="hp-t"><tr><th>Strategy</th><th>TF</th><th>Next run (MYT)</th></tr>${rows}</table>` : '<p class="hp-p">No strategies saved yet.</p>'}
+      <div class="hp-foot"><span><span class="dot live"></span> ${cnt('live')} live</span><span><span class="dot paused"></span> ${cnt('paused')} paused</span><span><span class="dot error"></span> ${cnt('error')} error</span><span><span class="dot stopped"></span> ${cnt('stopped')} stopped</span></div>
+      ${(META.regular_hours_sources || []).length ? `<p class="hp-note">Tiger sources only have candles 9:30 AM–4:00 PM New York, so they are not run outside those hours.</p>` : ''}`;
+  } else if (k === 'alpaca'){
+    const a = META.alpaca || {}, tk = LAST_TICKER || {}, stockErr = (tk.errors || []).find(e => e.startsWith('stocks'));
+    const nStock = (tk.items || []).filter(x => x.kind === 'stock').length;
+    const users = LIST.filter(s => /^alpaca/.test(s.source));
+    const conn = !META.alpaca_keys ? '<span class="bad">no keys</span>'
+      : !LAST_TICKER ? '<span class="muted">checking…</span>'
+      : stockErr ? `<span class="bad">${esc(stockErr.replace(/^stocks:\s*/, '').slice(0, 140))}</span>`
+      : nStock ? `<span class="good">OK</span> · ${nStock} stock prices at ${tfmt(new Date(LAST_TICKER_AT), TZ, true)} MYT` : '<span class="muted">no stock prices returned</span>';
+    pop.innerHTML = `<div class="hp-h">Alpaca market data <span class="ck-pill ${META.alpaca_keys ? 'ck-regular' : 'ck-pre'}"><span class="ck-dot"></span>${META.alpaca_keys ? 'Keys set' : 'No keys'}</span></div>
+      ${hrow('API key', META.alpaca_keys ? `Key ID ending <code>••••${esc(a.key_hint || '')}</code> · secret hidden` : 'Add ALPACA_KEY_ID and ALPACA_SECRET_KEY to the server <code>.env</code>')}
+      ${hrow('Connection', conn)}
+      ${hrow('Data server', `<code>${esc(a.data_host || 'data.alpaca.markets')}</code>`)}
+      ${hrow('Stock feed', `${esc((a.feed || 'iex').toUpperCase())}${(a.feed || 'iex') === 'iex' ? ' (free · one exchange, ~2–3% of US volume)' : ''}`)}
+      ${hrow('Options feed', esc(a.options_feed || 'indicative') + ((a.options_feed || 'indicative') === 'indicative' ? ' (free · delayed 15 min)' : ''))}
+      <div class="hp-sub">Used by</div>
+      <ul class="hp-u">${users.map(s => `<li><span class="dot ${stratState(s).k}"></span>${esc(s.name)} <i>${esc(s.symbol)} · ${esc(srcLabel(s.source))}</i></li>`).join('')}
+        <li><span class="dot live"></span>Price tape <i>index ETFs above</i></li></ul>
+      <p class="hp-note">Keys stay on the server; this page never sees them.</p>`;
+  } else {
+    pop.innerHTML = `<div class="hp-h">Admin token <span class="ck-pill ck-regular"><span class="ck-dot"></span>Set</span></div>
+      <p class="hp-p">The server asks for ADMIN_TOKEN on every change. This browser has a token saved.</p>
+      <button type="button" class="btn sm" onclick="askToken()">Change token</button>`;
+  }
+}
+setInterval(() => { const w = $$('.hchip').find(x => !x.querySelector('.hpop').hidden); if (w && w.dataset.k === 'sched') fillHchip(w); }, 1000);
+document.addEventListener('click', () => closeHchips());
 // ---- collapsible sidebar ----
 function setSide(collapsed){
   document.body.classList.toggle('side-collapsed', collapsed);
@@ -1509,10 +1607,7 @@ async function boot(){
     META = null; return;
   }
   fillSelects(META);
-  $('#hdrChips').innerHTML = [
-    `<span class="chip ${META.scheduler ? 'ok' : 'warn'}">scheduler ${META.scheduler ? 'on' : 'off'}</span>`,
-    `<span class="chip ${META.alpaca_keys ? 'ok' : 'warn'}">alpaca ${META.alpaca_keys ? 'keys ✓' : 'no keys'}</span>`,
-    META.auth ? `<span class="chip ok">token ✓</span>` : ''].join('');
+  renderHdrChips();
   await loadList();
   if (CUR) select(CUR); else if (LIST.length) select(LIST[0].id); else newDraft(EXAMPLES.demo);
 }
