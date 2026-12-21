@@ -350,6 +350,7 @@ body.side-collapsed .sitem .nm{flex-direction:column;gap:4px}
 .ck-t{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
 .ck-t b{font-family:var(--mono);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .ck-t i{font-style:normal;font-size:11px;color:var(--muted)}
+.ck-d{font-size:12.5px;font-weight:500;color:#55554f;margin-right:3px;white-space:nowrap}
 .ck-ny{padding-left:10px;border-left:1px solid var(--line2)}
 .ck-pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#f1f1ed;color:var(--muted)}
 .ck-cd{font-weight:400}
@@ -409,6 +410,7 @@ body.side-collapsed .sitem .nm{flex-direction:column;gap:4px}
 .hp-foot{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px}
 .hp-foot>span{display:inline-flex;align-items:center;gap:5px}
 .hp-note{margin:0;font-size:12px;color:var(--muted);background:var(--panel);border-radius:10px;padding:7px 10px}
+@media (max-width:1300px){.ck-ny .ck-d{display:none}}
 @media (max-width:1100px){.ck-cd{display:none}}
 @media (max-width:900px){.ck-ny{display:none}}
 @media (max-width:760px){
@@ -417,10 +419,12 @@ body.side-collapsed .sitem .nm{flex-direction:column;gap:4px}
   .brand{width:auto;font-size:16px;white-space:nowrap;padding:0 14px}
   header{flex-wrap:wrap;row-gap:0;padding:0;gap:0;position:static}
   .brand{flex:1 0 100%;min-height:54px}
-  .tape{flex:1 1 30%;height:44px;min-width:0}
+  .tape{flex:1 1 20%;height:44px;min-width:0}
   .clockwrap{padding:0 8px 0 4px;align-self:center}
   .clockbtn{padding:3px 4px 3px 10px;gap:6px}
   .ck-t i,.ck-ny,.ck-cd{display:none}
+  .ck-wd{display:none}
+  .ck-d{font-size:12px;margin-right:2px}
   .ck-pill{padding:3px 8px}
   .clockpop{position:fixed;left:10px;right:10px;top:104px;width:auto;max-height:calc(100vh - 120px);overflow:auto;padding:12px}
   .cp-c b{font-size:18px}
@@ -1321,8 +1325,9 @@ function tickClock(){
   const open = m.k !== 'closed' && m.k !== 'paused';
   const verb = !nx ? '' : !open ? 'opens in' : (m.k === 'regular' || nx.to.k === 'closed' || nx.to.k === 'paused') ? 'closes in' : `${nx.to.s.toLowerCase()} in`;
   const btn = $('#clock');
-  btn.innerHTML = `<span class="ck-t"><b>${tfmt(now, TZ, true)}</b><i>MYT</i></span>`
-    + `<span class="ck-t ck-ny"><b>${tfmt(now, 'America/New_York')}</b><i>NY</i></span>`
+  const dfmt = tz => clk(tz, {weekday:'short', day:'numeric', month:'short'}).formatToParts(now).filter(x => x.type !== 'literal').map(x => x.value).join(' ').replace(/^(\w+) (\w+) (\d+)$/, '<span class="ck-wd">$1 </span>$3 $2');
+  btn.innerHTML = `<span class="ck-t"><span class="ck-d">${dfmt(TZ)}</span><b>${tfmt(now, TZ, true)}</b><i>MYT</i></span>`
+    + `<span class="ck-t ck-ny"><span class="ck-d">${dfmt('America/New_York')}</span><b>${tfmt(now, 'America/New_York')}</b><i>NY</i></span>`
     + `<span class="ck-pill ck-${m.k}"><span class="ck-dot"></span>${m.s}${nx ? `<span class="ck-cd"> · ${verb} ${dur(nx.mins)}</span>` : ''}</span>`;
   btn.title = `US market ${m.t}` + (nx ? ` · ${nx.to.s} at ${tfmt(nx.at, 'America/New_York')} NY (${tfmt(nx.at, TZ)} MYT)` : '');
   if (!$('#clockPop').hidden) renderClockPop(now);
