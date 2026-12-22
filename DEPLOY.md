@@ -1,4 +1,4 @@
-# Deploying Trading Hub
+# Deploying Quant Hub
 
 The page address is kept out of this repo on purpose. Ask the server admin for it.
 Every push to `main` goes there by itself (GitHub Actions, `.github/workflows/deploy.yml`).

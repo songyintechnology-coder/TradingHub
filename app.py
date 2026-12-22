@@ -855,7 +855,7 @@ def api_test(_h, b, _q):
     return res
 
 
-TEST_COMMENT = "TEST signal from Trading Hub — ignore"
+TEST_COMMENT = "TEST signal from Quant Hub — ignore"
 
 
 def api_webhook_test(_h, b, _q):
