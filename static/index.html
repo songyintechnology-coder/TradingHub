@@ -408,6 +408,12 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 
 .hchip{position:relative}
 .hchip .chip{cursor:pointer;font:inherit;font-family:var(--mono);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:0;line-height:1.2;padding:8px 14px}
+.hchip .chip.ic{position:relative;width:38px;height:38px;padding:0;border-radius:50%;display:grid;place-items:center}
+.hchip .chip.ic svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hchip .chip.ic .dot{position:absolute;top:1px;right:1px;width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 0 2px var(--panel,#fff)}
+.hchip .chip.ic.ok .dot{animation:hcpulse 2.4s ease-out infinite}
+@keyframes hcpulse{0%{box-shadow:0 0 0 2px #fff,0 0 0 2px #16a34a55}70%{box-shadow:0 0 0 2px #fff,0 0 0 7px #16a34a00}100%{box-shadow:0 0 0 2px #fff,0 0 0 2px #16a34a00}}
+@media (prefers-reduced-motion:reduce){.hchip .chip.ic .dot{animation:none}}
 .hchip .chip:hover,.hchip .chip[aria-expanded="true"]{filter:brightness(.97);box-shadow:0 0 0 3px #0000000a}
 .hpop{position:absolute;right:0;top:calc(100% + 10px);width:400px;max-width:calc(100vw - 24px);background:#fff;border-radius:16px;box-shadow:0 18px 50px #0003,0 0 0 1px #0000000d;padding:14px 16px;z-index:60;display:grid;gap:9px;font-size:13px;color:var(--text);text-align:left}
 .hpop::before{content:'';position:absolute;left:0;right:0;top:-12px;height:12px}
@@ -1731,12 +1737,16 @@ async function loadTicker(){
   requestAnimationFrame(() => { const w = tr.firstElementChild.offsetWidth; tr.style.animationDuration = Math.max(20, w / 45) + 's'; });
 }
 // ---- header chips: point at one (or tap it) for a detail card ----
-const _hchip = (k, cls, label) => `<div class="hchip" data-k="${k}"><button type="button" class="chip ${cls}" aria-haspopup="dialog" aria-expanded="false">${label}</button><div class="hpop" role="dialog" hidden></div></div>`;
+const HC_ICON = {
+  sched: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  alpaca: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></svg>',
+  token: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.3-3 7.8-7 9.5-4-1.7-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg>'};
+const _hchip = (k, cls, label) => `<div class="hchip" data-k="${k}"><button type="button" class="chip ic ${cls}" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(label)}" title="${esc(label)}">${HC_ICON[k]}<i class="dot"></i></button><div class="hpop" role="dialog" hidden></div></div>`;
 function renderHdrChips(){
   if (!META) return;
   $('#hdrChips').innerHTML = _hchip('sched', META.scheduler ? 'ok' : 'warn', `scheduler ${META.scheduler ? 'on' : 'off'}`)
-    + _hchip('alpaca', META.alpaca_keys ? 'ok' : 'warn', `alpaca ${META.alpaca_keys ? 'keys ✓' : 'no keys'}`)
-    + (META.auth ? _hchip('token', 'ok', 'token ✓') : '');
+    + _hchip('alpaca', META.alpaca_keys ? 'ok' : 'warn', `Alpaca ${META.alpaca_keys ? 'keys set' : 'no keys'}`)
+    + (META.auth ? _hchip('token', 'ok', 'Admin token on') : '');
   $('#hdrChips').querySelectorAll('.hchip').forEach(w => {
     let t;
     const open = () => { clearTimeout(t); closeHchips(w); fillHchip(w); w.querySelector('.hpop').hidden = false; w.querySelector('.chip').setAttribute('aria-expanded', 'true'); };
