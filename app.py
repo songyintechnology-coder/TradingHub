@@ -339,6 +339,10 @@ def signal_vars(s: dict, sig: dict, bar_time: str, idx: int) -> dict:
             v[k] = val
     for k, val in (s.get("params") or {}).items():
         v[f"param.{k}"] = val
+    # what a receiver such as I-QUANTS reads: `id` lets it drop a retried delivery, `assetClass` says stock, option or crypto
+    v.setdefault("id", v["signal_id"])
+    if v.get("asset") in ("stock", "option", "crypto"):
+        v.setdefault("assetClass", v["asset"])
     return v
 
 
