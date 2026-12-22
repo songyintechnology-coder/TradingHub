@@ -438,6 +438,10 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 
 
 /* sidebar: "Strategies" heading with an add (+) menu */
+/* the strategy list stays in view while the page scrolls; only the list scrolls if it is taller than the screen */
+.side-in{position:sticky;top:calc(var(--hdr-h,99px) + 12px);display:flex;flex-direction:column;gap:inherit;max-height:calc(100vh - var(--hdr-h,99px) - 24px)}
+.side-in .slist{flex:1 1 auto;min-height:0;scrollbar-width:thin;scrollbar-color:#444 transparent}
+@media (max-width:760px){.side-in{position:static;max-height:none}}
 .side-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .side-head .side-h{margin:0;color:var(--side-text)}
 .add-btn{width:34px;height:34px;flex:none;border-radius:10px;border:0;background:var(--accent);color:#121212;display:grid;place-items:center;cursor:pointer;padding:0;transition:transform .15s}
@@ -571,6 +575,7 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 
 <div class="layout">
 <aside>
+ <div class="side-in">
   <div class="side-head">
     <h2 class="side-h">Strategies</h2>
     <button class="add-btn" id="addBtn" type="button" title="Add a strategy" aria-label="Add a strategy" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -581,6 +586,7 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
     </div>
   </div>
   <div class="slist" id="slist"><div class="empty">Nothing saved yet.</div></div>
+ </div>
 </aside>
 
 <main>
@@ -2424,6 +2430,8 @@ $('#oScope').onclick = e => { const b = e.target.closest('[data-scope]'); if (!b
   OSCOPE = b.dataset.scope; $('#oScope').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadHistory().catch(err => toast(err.message, 'bad')); };
 $('#oStatus').onchange = renderOrders; $('#oKind').onchange = renderOrders;
 $('#oCsv').onclick = exportOrdersCsv;
+const setHdrH = () => document.documentElement.style.setProperty('--hdr-h', document.querySelector('header').offsetHeight + 'px');
+setHdrH(); addEventListener('resize', setHdrH);
 tickClock(); setInterval(tickClock, 1000);
 loadTicker(); setInterval(loadTicker, 30000);
 $('#clock').onclick = e => { e.stopPropagation(); toggleClockPop(); };
