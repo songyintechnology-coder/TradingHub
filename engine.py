@@ -881,6 +881,40 @@ def _num(v):
         return None
 
 
+OCC_RE = re.compile(r"^[A-Z]{1,6}\d{6}[CP]\d{8}$")
+
+
+def named_contract(sig: dict) -> str | None:
+    """The OCC option contract a signal names in `option_symbol` or `contract`, when it did not set its own `symbol`."""
+    if sig.get("symbol") or sig.get("legs"):
+        return None
+    for key in ("option_symbol", "contract"):
+        v = sig.get(key)
+        if isinstance(v, str) and OCC_RE.match(v.replace(" ", "").upper()):
+            return v.replace(" ", "").upper()
+    return None
+
+
+def contract_price(contract: str, action: str, ctx) -> float:
+    """The premium a signal for `contract` should carry: a buy pays the ask, a sell gets the bid (mid or last when that side is empty),
+    else the contract's last candle. Raises when nothing is known: a signal with the wrong price must not reach the receiver."""
+    if ctx.replay:   # replay may hold a placeholder contract: nothing is asked of the data source
+        return ctx.close
+    try:
+        q = option_snapshots([contract], source=OPTION_SOURCE).get(contract) or {}
+        side = q.get("ask") if action == "buy" else q.get("bid")
+        for v in (side, q.get("mid"), q.get("last")):
+            if v and v > 0:
+                return float(v)
+    except Exception as e:   # fall through to the candle
+        ctx.log(f"option quote for {contract} failed: {e}")
+    src = "tiger_option" if OPTION_SOURCE == "tiger" else "alpaca_option"
+    df = fetch_candles(src, contract, ctx.timeframe, 2)
+    if len(df) and float(df["close"].iloc[-1]) > 0:
+        return float(df["close"].iloc[-1])
+    raise RuntimeError(f"no price for option contract {contract}: the {action} signal was not sent (it is tried again on the next bar)")
+
+
 def normalize(raw, ctx: Ctx) -> list[dict]:
     if raw is None or raw is False:
         return []
@@ -895,6 +929,12 @@ def normalize(raw, ctx: Ctx) -> list[dict]:
         if not a:
             continue
         s["action"] = a
+        if contract := named_contract(s):
+            # the strategy trades this contract, whatever contract the source picked: the order is for it, at its own premium
+            s["symbol"], s["asset"] = contract, "option"
+            s.setdefault("underlying", re.match(r"[A-Z]+", contract).group())
+            if s.get("price") is None:
+                s["price"] = contract_price(contract, a, ctx)
         s.setdefault("symbol", ctx.symbol)
         s.setdefault("qty", ctx.params.get("qty", 1))
         if ctx.contract and s["symbol"] == ctx.symbol:   # auto-contract source: the order is for the option
