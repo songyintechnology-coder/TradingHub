@@ -159,6 +159,15 @@ details.help pre{margin-top:10px;max-height:none}
 .modal .mb{padding:4px 18px 4px 58px;color:var(--muted);font-size:13.5px}
 .modal .mb p{margin:6px 0}.modal .mb b{color:var(--text);font-weight:500}
 .modal .mb .warn{color:#f2c94c}
+.modal.ht .mb{padding-left:18px}
+.htf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0}
+.ht label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.ht label input,.ht label select{width:100%;min-width:0}
+.htc{margin-bottom:8px}.htl{font-size:12px;margin:4px 0 3px;color:var(--muted)}
+.htb{max-height:220px;overflow:auto;margin:0;font-size:12px;white-space:pre-wrap;word-break:break-all}
+.htb.bad{color:var(--down)}.htr{display:flex;flex-direction:column;gap:4px;margin:6px 0;font-size:12.5px;word-break:break-all}
+.sig .sendsig{margin-left:auto}
+@media (max-width:560px){.htf{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .modal .mf{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px 16px}
 .btn.hold{background:var(--info);border-color:var(--info);color:#06101a;font-weight:600}
 .modal .mb ul{margin:6px 0;padding-left:18px}.modal .mb li{margin:3px 0;color:var(--text);font-family:var(--mono);font-size:12.5px}
@@ -680,7 +689,7 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
         <div class="ph" id="phList"></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn sm" id="tplBtn">Insert JSON template</button>
-          <button class="btn sm" id="hookTestBtn">Send test webhook</button>
+          <button class="btn sm" id="hookTestBtn">Test webhook…</button>
         </div>
       </div>
     </div>
@@ -691,6 +700,7 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
     <button class="btn" id="testBtn" title="Run on the newest closed bar — nothing is sent">Test latest bar</button>
     <button class="btn" id="replayBtn" title="Run bar-by-bar over the lookback window — nothing is sent">Replay history</button>
     <button class="btn" id="runBtn" title="Run live now and send any signal">Run now &amp; send</button>
+    <button class="btn" id="hookTestBtn2" title="Send a test signal you choose to the webhook URL(s) — shows the payload first">Test webhook</button>
     <span class="sp"></span>
     <button class="btn ghost" id="undoBtn" title="Put back the settings and code from before the last save">Undo last save</button>
     <button class="btn ghost" id="histBtn2" title="Earlier saves: compare or restore">History</button>
@@ -1430,6 +1440,69 @@ function diffDialog({title, intro, diffs, okText, danger}){
     bg.querySelector('[data-r="1"]').focus();
   });
 }
+// ---- test webhook: pick a signal, see the exact payload, send it (nothing is stored, the position is untouched) ----
+const HT_ACTIONS = ['buy', 'sell', 'close', 'open', 'long', 'short'];
+function hookTestDialog(from){
+  let form;
+  try { form = {...readForm(), id: CUR}; } catch(e) { toast(e.message, 'bad'); return; }
+  const urls = hookList(form), sig0 = from ? {...from} : {};
+  delete sig0.payload; delete sig0.deliveries;
+  const act = String(sig0.action || 'buy').toLowerCase(), acts = HT_ACTIONS.includes(act) ? HT_ACTIONS : [act, ...HT_ACTIONS];
+  const bg = $('#modalBg');
+  bg.innerHTML = `<div class="modal wide ht" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="mh"><span class="ic sv"><svg viewBox="0 0 16 16"><path d="M2 8h9M8 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="mTitle">Test webhook${from ? ' — this signal' : ''}</span></div>
+    <div class="mb">
+      <div class="htf">
+        <label>Action<select id="ht_action">${acts.map(a => `<option${a === act ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
+        <label>Symbol<input id="ht_symbol" value="${esc(sig0.symbol ?? form.symbol)}"></label>
+        <label>Qty<input id="ht_qty" inputmode="decimal" value="${esc(sig0.qty ?? (form.params || {}).qty ?? 1)}"></label>
+        <label>Price<input id="ht_price" inputmode="decimal" value="${esc(sig0.price ?? '')}" placeholder="0"></label>
+      </div>
+      <label class="htc">Comment<input id="ht_comment" value="${esc(sig0.comment || 'TEST signal from Trading Hub — ignore')}"></label>
+      <div class="htl">Payload <span class="muted" id="ht_state"></span></div>
+      <pre id="ht_body" class="htb">…</pre>
+      <p>Goes to ${urls.length ? urls.map(u => `<b>${esc(shortUrl(u))}</b>`).join(', ') : '<span class="warn">no webhook URL — add one under Webhook first</span>'}.
+        Uses the form as it is now (saved or not). Nothing is stored and the strategy's position doesn't change; the signal carries <code>"test": true</code> where your template includes it.</p>
+      <p class="warn">If the receiver trades on what it gets, this can place a real order.</p>
+      <div id="ht_res"></div>
+    </div>
+    <div class="mf"><button class="btn" data-r="0">Close</button><button class="btn primary" data-r="1"${urls.length ? '' : ' disabled'}>Send test</button></div></div>`;
+  bg.hidden = false;
+  const read = () => ({...sig0, action: $('#ht_action').value, symbol: $('#ht_symbol').value.trim(),
+    qty: $('#ht_qty').value.trim(), price: $('#ht_price').value.trim() || 0, comment: $('#ht_comment').value});
+  let seq = 0, tmr;
+  const preview = async () => {
+    const my = ++seq; $('#ht_state').textContent = 'updating…';
+    try {
+      const r = await api('webhook-test', 'POST', {...form, signal: read(), dry: true});
+      if (my !== seq) return;
+      $('#ht_body').textContent = prettyBody(r.payload); $('#ht_state').textContent = '— exactly what will be sent';
+      $('#ht_body').classList.remove('bad');
+    } catch(e) { if (my === seq) { $('#ht_body').textContent = e.message; $('#ht_body').classList.add('bad'); $('#ht_state').textContent = ''; } }
+  };
+  bg.querySelectorAll('input,select').forEach(x => x.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(preview, 250); }));
+  preview();
+  const done = () => { clearTimeout(tmr); seq++; bg.hidden = true; bg.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') done(); };
+  document.addEventListener('keydown', onKey);
+  bg.onclick = async e => {
+    if (e.target === bg) return done();
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    if (b.dataset.r === '0') return done();
+    let sent = false;
+    await busy(b, async () => {
+      try {
+        const sig = read(), r = await api('webhook-test', 'POST', {...form, signal: sig});
+        const bad = r.deliveries.filter(d => !d.ok);
+        $('#ht_res').innerHTML = `<div class="htr">${r.deliveries.map(d => `<div><span class="chip ${d.ok ? 'ok' : 'bad'}">${esc(d.status ?? 'ERR')}</span> ${esc(shortUrl(d.url))}${d.response ? ` <span class="muted">${esc(d.response.slice(0, 160))}</span>` : ''}</div>`).join('')}</div>`;
+        toast(bad.length ? `Test failed on ${bad.length} of ${r.deliveries.length} URL(s)` : `Test delivered (${r.deliveries.map(d => d.status).join(', ')})`, bad.length ? 'bad' : 'good');
+        $('#sigList').insertAdjacentHTML('afterbegin', sigCard({...sig, qty: sig.qty, test: true, payload: r.payload, deliveries: r.deliveries}));
+        sent = true;
+      } catch(err) { $('#ht_res').innerHTML = `<p class="warn">${esc(err.message)}</p>`; }
+    });
+    if (sent) b.textContent = 'Send again';
+  };
+}
 // warn when the form has edits that a restore would replace
 function unsavedNote(cur){
   try { return diffVersions(verOf(cur), verOf(readForm())).length ? '<p class="warn">The form has unsaved edits; they will be replaced.</p>' : ''; } catch(e) { return ''; }
@@ -1504,13 +1577,15 @@ function showResult(r, mode){
     .map(([k, v]) => `<div class="stat"><span>${k}</span>${esc(v)}</div>`).join('') : '';
   if (r.bars) drawChart(r.bars, r.markers || []);
   const sigs = mode === 'live' ? (r.deliveries || []).map(d => ({...d.signal, payload: d.payload, deliveries: d.deliveries})) : (r.signals || []);
-  $('#sigList').innerHTML = sigs.length ? sigs.slice().reverse().map(sigCard).join('') : '<div class="empty">No signals on this run.</div>';
+  SIGS = mode === 'live' ? [] : sigs.slice().reverse();
+  $('#sigList').innerHTML = sigs.length ? (mode === 'live' ? sigs.slice().reverse().map(s => sigCard(s)).join('') : SIGS.map((s, i) => sigCard(s, i)).join('')) : '<div class="empty">No signals on this run.</div>';
   $('#logs').textContent = [r.logs ? '— strategy output —\n' + r.logs : '', r.error ? '— error —\n' + r.error : '',
                             r.trace ? '— traceback —\n' + r.trace : '', r.stderr ? '— stderr —\n' + r.stderr : '']
                             .filter(Boolean).join('\n\n') || '(no output — use print() in your strategy)';
   if (r.ok && n && mode !== 'replay') showTab('signals');
 }
-function sigCard(s){
+let SIGS = [];   // signals of the last test/replay, for "Send to webhook"
+function sigCard(s, i){
   const a = (s.action || '').toLowerCase();
   const cls = /buy|long|open/.test(a) ? 'buy' : /sell|short/.test(a) ? 'sell' : 'close';
   const extra = Object.fromEntries(Object.entries(s).filter(([k]) => !['action','symbol','qty','price','payload','deliveries','bar_time','position_after','legs'].includes(k) && s[k] !== null));
@@ -1520,7 +1595,7 @@ function sigCard(s){
   const dl = (s.deliveries || []).map(d => `<span class="chip ${d.ok ? 'ok' : 'bad'}">${esc(d.status ?? 'ERR')} ${esc(shortUrl(d.url))}</span>`).join(' ');
   return `<div class="sig"><div class="row"><span class="badge ${cls}">${esc(a)}</span><b>${esc(s.symbol)}</b>
     <span>qty ${esc(s.qty)}</span><span>@ ${esc(fmtN(s.price))}</span>${s.bar_time ? `<span style="color:var(--muted)">${esc(fmtT(s.bar_time))}</span>` : ''}
-    <span style="color:var(--muted)">pos → ${esc(s.position_after ?? '')}</span>${dl}</div>
+    <span style="color:var(--muted)">pos → ${esc(s.position_after ?? '')}</span>${dl}${i != null ? `<button class="btn sm sendsig" data-sendsig="${i}" title="Send this signal to the webhook URL(s) as a test — shows the payload first">Send to webhook</button>` : ''}</div>
     ${legs}${Object.keys(extra).length ? `<div class="row" style="color:var(--muted)">${esc(JSON.stringify(extra))}</div>` : ''}
     ${s.payload ? `<pre>${esc(prettyBody(s.payload))}</pre>` : ''}</div>`;
 }
@@ -2321,12 +2396,11 @@ $('#f_enabled').onchange = async e => {
   await setStatus(CUR, want ? 'live' : 'stopped');
 };
 $('#tplBtn').onclick = () => { $('#f_template').value = TEMPLATE; };
-$('#hookTestBtn').onclick = e => busy(e.target, async () => {
-  const r = await api('webhook-test', 'POST', readForm());
-  const bad = r.deliveries.filter(d => !d.ok);
-  toast(bad.length ? 'Failed: ' + bad.map(d => `${d.status ?? 'ERR'} ${d.response}`).join(' | ') : 'Delivered: ' + r.deliveries.map(d => d.status).join(', '), bad.length ? 'bad' : 'good');
-  $('#sigList').innerHTML = sigCard({action:'buy', symbol:$('#f_symbol').value, qty:'test', payload:r.payload, deliveries:r.deliveries});
-  showTab('signals');
+$('#hookTestBtn').onclick = () => hookTestDialog();
+$('#hookTestBtn2').onclick = () => hookTestDialog();
+$('#sigList').addEventListener('click', e => {
+  const b = e.target.closest('[data-sendsig]'); if (!b) return;
+  const sig = SIGS[+b.dataset.sendsig]; if (sig) hookTestDialog(sig);
 });
 $('#phList').innerHTML = PLACEHOLDERS.map(p => `<button type="button" data-p="${p}">{{${p}}}</button>`).join('');
 $('#phList').onclick = e => {

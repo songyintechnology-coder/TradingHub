@@ -851,15 +851,41 @@ def api_test(_h, b, _q):
     return res
 
 
+TEST_COMMENT = "TEST signal from Trading Hub — ignore"
+
+
 def api_webhook_test(_h, b, _q):
+    """Send one test signal to the form's webhook(s). Body: the strategy form, plus optional "signal" (the signal to
+    send: action, qty, price, …, e.g. one from a test run) and "dry": true to only build the payload. Nothing is
+    stored, the strategy's position is not changed and the signal is marked "test": true."""
     s = clean_strategy(b)
     urls = parse_urls(s["webhooks"])
-    if not urls:
+    if not urls and not b.get("dry"):
         raise ApiError(400, "Add at least one webhook URL first")
+    if isinstance(b.get("id"), int) and db_exec("SELECT id FROM strategies WHERE id=?", (b["id"],), one=True):
+        s["id"] = b["id"]
+    given = b.get("signal") if isinstance(b.get("signal"), dict) else {}
     sig = {"action": "buy", "symbol": s["symbol"], "qty": s["params"].get("qty", 1), "price": 0,
-           "comment": "TEST signal from Python Signal Hub — ignore", "test": True, "position_after": 0}
-    body = build_body(s, signal_vars(s, sig, now_iso(), 0))
-    return {"payload": body, "deliveries": deliver(urls, body, s["headers"])}
+           "comment": TEST_COMMENT, "position_after": 0}
+    sig.update({k: v for k, v in given.items() if k not in ("payload", "deliveries")})
+    action = str(sig.get("action") or "").strip().lower()
+    if not action or len(action) > 20:
+        raise ApiError(400, "Choose an action")
+    sig["action"] = action
+    for k in ("qty", "price"):
+        if sig.get(k) not in (None, ""):
+            f = _f(sig[k])
+            if f is None:
+                raise ApiError(400, f"{k} must be a number")
+            sig[k] = int(f) if f.is_integer() else f
+    sig["comment"] = str(sig.get("comment") or TEST_COMMENT)[:200]
+    sig["test"] = True
+    bar_time = sig.pop("bar_time", None) or now_iso()
+    body = build_body(s, signal_vars(s, sig, bar_time, 0))
+    if b.get("dry"):
+        return {"payload": body, "urls": urls, "deliveries": []}
+    log(f"test webhook ({s['name'] or 'unsaved'}): {action} {sig.get('symbol')} -> {len(urls)} URL(s)")
+    return {"payload": body, "urls": urls, "deliveries": deliver(urls, body, s["headers"])}
 
 
 _hot_cache: dict[str, tuple[float, dict]] = {}
