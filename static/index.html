@@ -484,6 +484,25 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 @media (max-width:760px){.side-in{position:static;max-height:none}}
 .side-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .side-head .side-h{margin:0;color:var(--side-text)}
+.sh-tg{display:flex;align-items:center;gap:6px;border:0;background:none;color:inherit;font:inherit;padding:2px 4px 2px 0;margin-left:-2px;cursor:pointer;border-radius:8px}
+.sh-tg:hover .sh-chev{color:var(--side-text)}
+.sh-chev{width:15px;height:15px;color:var(--side-muted);transition:transform .2s ease;flex:none}
+aside.strats-closed .sh-chev{transform:rotate(-90deg)}
+.sh-n{font-size:12px;font-weight:600;color:var(--side-muted);background:var(--side2,#222);border-radius:99px;padding:1px 8px;min-width:8px;text-align:center}
+.sh-n:empty{display:none}
+.side-in .slist{flex:0 1 auto}
+.slist[hidden]{display:none}
+.side-sec{border-top:1px solid var(--side-line,#2a2a2a);padding-top:10px}
+.side-link{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--side-line,#2a2a2a);background:var(--side2,#1a1a1a);color:var(--side-text);border-radius:12px;padding:9px 10px;font:inherit;text-align:left;cursor:pointer}
+.side-link:hover{border-color:#ffe600;background:#1f1f1f}
+.side-link .sl-ic{width:28px;height:28px;border-radius:8px;background:#ffe600;color:#111;display:grid;place-items:center;font-weight:800;flex:none}
+.side-link .sl-t{display:flex;flex-direction:column;min-width:0;flex:1}
+.side-link .sl-t b{font-size:14px;font-weight:600}
+.side-link .sl-t small{font-size:11.5px;color:var(--side-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-link .sl-go{width:14px;height:14px;color:var(--side-muted);flex:none}
+body.side-collapsed .side-link{justify-content:center;padding:8px 0}
+body.side-collapsed .side-link .sl-t,body.side-collapsed .side-link .sl-go{display:none}
+body.side-collapsed aside .slist[hidden]{display:flex!important}
 .add-btn{width:34px;height:34px;flex:none;border-radius:10px;border:0;background:var(--accent);color:#121212;display:grid;place-items:center;cursor:pointer;padding:0;transition:transform .15s}
 .add-btn svg{width:16px;height:16px;transition:transform .2s}
 .add-btn:hover{background:#f5d800}
@@ -617,17 +636,24 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 <aside>
  <div class="side-in">
   <div class="side-head">
-    <h2 class="side-h">Strategies</h2>
+    <h2 class="side-h"><button type="button" class="sh-tg" id="stratTg" aria-expanded="true" aria-controls="slist" title="Collapse strategies">
+      <svg class="sh-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Strategies</span><span class="sh-n" id="stratN"></span></button></h2>
     <button class="add-btn" id="addBtn" type="button" title="Add a strategy" aria-label="Add a strategy" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <div class="addmenu" id="addMenu" role="menu" hidden>
       <button class="am-it am-new" id="newBtn" type="button" role="menuitem"><span class="am-ic">+</span><span><b>Blank strategy</b><small>An empty on_bar to write yourself</small></span></button>
       <div class="am-h">Start from an example</div><div id="amExamples"></div>
       <div class="am-h">Option strategy builder</div><div id="amOptions"></div>
-      <div class="am-h">Settings</div>
-      <button class="am-it" id="amFees" type="button" role="menuitem"><span class="am-ic">$</span><span><b>Fee settings</b><small>Set fees and choose which strategies use them</small></span></button>
+
     </div>
   </div>
   <div class="slist" id="slist"><div class="empty">Nothing saved yet.</div></div>
+  <div class="side-sec">
+    <button type="button" class="side-link" id="sideFees" title="Fee settings">
+      <span class="sl-ic">$</span><span class="sl-t"><b>Fees</b><small id="sideFeesSub">Set fees per strategy</small></span>
+      <svg class="sl-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
  </div>
 </aside>
 
@@ -1240,6 +1266,7 @@ function feeText(f){
   if (f.min) p.push(p.length ? `min $${feeNum(f.min)}` : `$${feeNum(f.min)} per order (minimum)`);
   return p.join(' · ') || 'No fees';
 }
+const feeShort = f => [f.per_order && `$${feeNum(f.per_order)}/order`, f.per_unit && `$${feeNum(f.per_unit)}/unit`, f.pct && `${feeNum(f.pct)}%`, f.min && `min $${feeNum(f.min)}`].filter(Boolean).join(' + ') || 'none';
 const feeKey = f => JSON.stringify(FEE_KEYS.map(k => +(f || {})[k] || 0));
 function showFeeSum(){ let f = {}; try { f = readFees(); } catch(e) {} const el = $('#feeSum'); el.textContent = feeText(f); el.classList.toggle('none', !Object.keys(f).length); }
 function feeDialog(){
@@ -1447,8 +1474,17 @@ async function setStatus(id, want, btn){
 }
 
 // ---------- list ----------
+function sideSummary(){
+  $('#stratN').textContent = LIST.length || '';
+  const withFees = LIST.filter(s => Object.keys(s.fees || {}).length), sets = new Set(withFees.map(s => feeKey(s.fees)));
+  $('#sideFeesSub').textContent = !LIST.length ? 'Set fees per strategy'
+    : !withFees.length ? 'No fees set'
+    : `${sets.size === 1 ? feeShort(withFees[0].fees) : sets.size + ' fee sets'} · ${withFees.length} of ${LIST.length}`;
+  $('#sideFees').title = 'Fee settings\n' + LIST.map(s => `${s.name}: ${feeText(s.fees)}`).join('\n');
+}
 async function loadList(){
   LIST = await api('strategies');
+  sideSummary();
   const el = $('#slist');
   if (!LIST.length) { el.innerHTML = '<div class="empty">Nothing saved yet.</div>'; renderStatus(); return; }
   el.innerHTML = LIST.map(s => {
@@ -2602,7 +2638,6 @@ $('#addMenu').onclick = e => {
   const b = e.target.closest('.am-it'); if (!b) return;
   toggleAddMenu(false);
   if (b.id === 'newBtn') newDraft();
-  else if (b.id === 'amFees') feeDialog();
   else if (b.dataset.ex) newDraft(EXAMPLES[b.dataset.ex]);
   else if (b.dataset.opt) startBuilder(b.dataset.opt);
 };
@@ -2633,6 +2668,15 @@ $('#f_params').addEventListener('change', () => {
 });
 $('#f_source').onchange = () => { convertSymbol(); updateSymbolHint(); };
 $('#feeBtn').onclick = () => feeDialog();
+$('#sideFees').onclick = () => feeDialog();
+function setStrats(open){
+  $('#slist').hidden = !open; const b = $('#stratTg');
+  b.setAttribute('aria-expanded', open); b.title = open ? 'Collapse strategies' : 'Expand strategies';
+  document.querySelector('aside').classList.toggle('strats-closed', !open);
+  try { localStorage.setItem('qh_strats', open ? '1' : '0'); } catch(e) {}
+}
+$('#stratTg').onclick = () => setStrats($('#slist').hidden);
+try { setStrats(localStorage.getItem('qh_strats') !== '0'); } catch(e) {}
 $('#tokenBtn').onclick = askToken;
 $('#saveBtn').onclick = e => busy(e.target, save);
 $('#undoBtn').onclick = e => busy(e.target, undoLastSave);
