@@ -148,6 +148,22 @@ The contract never changes while a position is open. It is kept in `ctx.state["a
 `ctx.contract` (symbol, strike, expiry, type) and `ctx.symbol`, and the stock as `ctx.underlying`. Signals default to
 that contract with `asset: "option"` and the option's price, and P&L counts ×100. Options only trade 9:30 AM–4:00 PM New York time.
 
+## Paste a script, the form fills itself
+
+Pasting a whole strategy (anything with `def on_bar`) into the code box fills Name, Data source, Symbol, Timeframe,
+Lookback, Capital, Fees and Params from it, and says what it changed (with Undo). Put them in the first comment lines:
+
+```python
+# NVDA Grid Ladder
+# source: tiger_stock   symbol: NVDA   timeframe: 1m   lookback: 300
+# capital: 1000   fee: 2
+# params: {"qty": 2, "step": 5}
+```
+
+or in a `META = {"name": …, "source": …, "symbol": …, "timeframe": …}` dict. A top-level `DEFAULTS = {…}` (or `PARAMS`)
+dict fills Params when there is no `# params:` line. With none of these, the first comment line becomes the Name, and a
+ticker at its start (e.g. `NVDA`) becomes the Symbol.
+
 ## Save, undo and history
 
 **Save** shows what will change (settings, Params key by key, and a line-by-line diff of the code) and asks first.

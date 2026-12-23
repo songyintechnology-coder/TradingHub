@@ -117,6 +117,9 @@ td.mono{font-family:var(--mono)}
 details.help summary{cursor:pointer;color:var(--muted);font-size:13px}
 details.help pre{margin-top:10px;max-height:none}
 .hint{font-size:12px;color:var(--dim);margin-top:5px}
+.autofill{display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 12px;border-radius:10px;background:#fff8d6;border:1px solid #f1dc7a;font-size:13px;color:#4a3f00}
+.autofill .af-ic{color:#b48a00}.autofill .af-t{flex:1;min-width:0;line-height:1.5}.autofill b{font-weight:600}.autofill i{color:#8a7a2a}
+.autofill code{font-size:12px}.autofill .af-x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#8a7a2a;padding:0 2px}
 .builder{border-color:#4a3a1c;background:linear-gradient(180deg,#1a1710,var(--panel) 120px)}
 .bgrid{grid-template-columns:1fr 1fr;max-width:640px}
 .bfields{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
@@ -677,6 +680,9 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
   <section class="card">
     <h2>Python code</h2>
     <div class="editor-wrap"><textarea id="codeFallback" spellcheck="false"></textarea></div>
+    <div class="autofill" id="autoFill" hidden></div>
+    <div class="hint">Pasting a whole script fills Name, Data source, Symbol, Timeframe, Params… from it. Put them in its first comment lines, e.g.
+      <code># source: tiger_stock   symbol: NVDA   timeframe: 1m</code> and <code># params: {"qty": 2}</code>, or a <code>DEFAULTS = {…}</code> dict for Params.</div>
     <div class="grid g2" style="margin-top:12px">
       <div>
         <label>Params (JSON) — available as <code>ctx.params</code></label>
@@ -1130,8 +1136,10 @@ function setupEditor(){
       extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ', 'end'),
                  'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-Enter': () => runTest('test'), 'Cmd-Enter': () => runTest('test')}});
     editor = {get: () => cm.getValue(), set: v => { cm.setValue(v); cm.clearHistory(); }};
+    cm.on('change', (c, ch) => { if (ch.origin === 'paste' && ch.text.length > 3 && /def\s+on_bar\s*\(/.test(ch.text.join('\n'))) setTimeout(() => applyScriptSettings(cm.getValue())); });
   } else {
     editor = {get: () => ta.value, set: v => { ta.value = v; }};
+    ta.addEventListener('paste', () => setTimeout(() => applyScriptSettings(ta.value)));
   }
 }
 
@@ -2357,6 +2365,120 @@ function convertSymbol(){
   else if (src.startsWith('binance') && isCrypto) inp.value = base + 'USDT';
   else if (HOT_SOURCES.includes(src) && !isCrypto) inp.value = src === 'alpaca_crypto' ? 'BTC/USD' : 'BTCUSDT';
   closeHot();
+}
+
+// ---------- paste a script → fill the form from it ----------
+// Python literal ({...} with None/True/False, '...' strings, # comments, trailing commas) → JS value, or undefined
+function pyLiteral(txt){
+  let out = '', i = 0;
+  while (i < txt.length) {
+    const c = txt[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1, str = '';
+      while (j < txt.length && txt[j] !== c) { if (txt[j] === '\\') { str += txt[j] + txt[j + 1]; j += 2; } else str += txt[j++]; }
+      out += JSON.stringify(str.replace(/\\'/g, "'").replace(/\\"/g, '"')); i = j + 1; continue;
+    }
+    if (c === '#') { while (i < txt.length && txt[i] !== '\n') i++; continue; }
+    const w = /^(None|True|False)\b/.exec(txt.slice(i, i + 5));
+    if (w && !/\w/.test(txt[i - 1] || '')) { out += {None:'null', True:'true', False:'false'}[w[1]]; i += w[1].length; continue; }
+    out += c; i++;
+  }
+  try { return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')); } catch(e) { return undefined; }
+}
+// the {...} assigned to NAME at the top level of the code
+function pyDict(code, names){
+  const m = new RegExp(`^(?:${names})\\s*(?::[^=\\n]*)?=\\s*(?:dict\\()?\\{`, 'm').exec(code); if (!m) return;
+  let d = 0, i = m.index + m[0].length - 1, q = null;
+  for (let j = i; j < code.length; j++) {
+    const c = code[j];
+    if (q) { if (c === '\\') j++; else if (c === q) q = null; continue; }
+    if (c === '"' || c === "'") q = c; else if (c === '#') { while (j < code.length && code[j] !== '\n') j++; }
+    else if (c === '{') d++; else if (c === '}' && --d === 0) { const v = pyLiteral(code.slice(i, j + 1)); return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined; }
+  }
+}
+const TF_WORDS = {daily:'1d', hourly:'1h'};
+function normTf(v){
+  v = String(v || '').trim().toLowerCase(); if (TF_WORDS[v]) return TF_WORDS[v];
+  const m = /^(\d+)\s*-?\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week)$/.exec(v); if (!m) return;
+  const tf = m[1] + m[2][0]; return (META?.timeframes || []).includes(tf) ? tf : undefined;
+}
+function matchSource(v){
+  const srcs = META?.sources || [], n = String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); if (!n) return;
+  return (srcs.find(x => x.id === n.replace(/ /g, '_')) || srcs.find(x => x.label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === n)
+       || srcs.find(x => x.label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').startsWith(n)) || {}).id;
+}
+const isCryptoSym = v => /^[A-Z0-9]{2,10}(\/?(USDT|USDC|USD))$/.test(v);
+// settings a script states about itself (header comments, META = {...}, DEFAULTS = {...}); guessed ones are marked
+function scriptSettings(code){
+  const out = {}, lines = code.split('\n'), head = [];
+  for (const l of lines) { if (/^\s*#/.test(l)) head.push(l.replace(/^\s*#\s?/, '')); else if (l.trim() && head.length) break; else if (l.trim()) break; }
+  const KEYS = {name:'name', strategy:'name', title:'name', source:'source', 'data source':'source', datasource:'source', symbol:'symbol', ticker:'symbol',
+    timeframe:'timeframe', tf:'timeframe', interval:'timeframe', lookback:'lookback', 'lookback bars':'lookback', capital:'capital', 'initial capital':'capital',
+    'starting capital':'capital', params:'params', fees:'fees', fee:'fee_per_order', 'fee per order':'fee_per_order'};
+  const keyRe = new RegExp(`(?:^|\\s{2,}|[|;,]\\s*)(${Object.keys(KEYS).sort((a, b) => b.length - a.length).join('|')})\\s*[:=]\\s*`, 'gi');
+  for (const l of head) {
+    const hits = [...l.matchAll(keyRe)]; if (!hits.length) continue;
+    hits.forEach((h, k) => {
+      const key = KEYS[h[1].toLowerCase()], end = k + 1 < hits.length ? hits[k + 1].index : l.length;
+      let v = l.slice(h.index + h[0].length, key === 'params' || key === 'fees' || key === 'name' ? l.length : end).trim();
+      if (key === 'params' || key === 'fees') { const j = pyLiteral(v); if (j && typeof j === 'object') out[key] = j; }
+      else if (v && !(key in out)) out[key] = v.replace(/[,;|]$/, '');
+    });
+  }
+  const meta = pyDict(code, 'META|SETTINGS|STRATEGY|HUB');
+  if (meta) for (const [k, v] of Object.entries(meta)) { const key = KEYS[k.toLowerCase().replace(/_/g, ' ')] || (k in {fee_per_order:1} ? k : null); if (key && v != null && !(key in out)) out[key] = v; }
+  if (!out.params) { const d = pyDict(code, 'DEFAULTS|PARAMS|PARAMETERS|CONFIG|DEFAULT_PARAMS'); if (d) { out.params = d; out._paramsFrom = /^(\w+)/.exec(code.slice(code.search(/^(DEFAULTS|PARAMS|PARAMETERS|CONFIG|DEFAULT_PARAMS)\b/m)))[1]; } }
+  // guesses from the first comment line: "NVDA Grid Ladder (long only)"
+  const first = (head[0] || '').trim();
+  if (!out.name && first && !keyRe.test(first) && first.length <= 80) out.name = first.replace(/\s*\([^)]*\)\s*$/, '').replace(/[.:]$/, '').trim(), out._guess = (out._guess || []).concat('name');
+  keyRe.lastIndex = 0;
+  if (!out.symbol) { const w = /^([A-Z][A-Z0-9.]{0,5}(?:\/?(?:USDT|USDC|USD))?)\b/.exec(first);
+    if (w && !/^(EMA|SMA|RSI|MACD|ATR|VWAP|ORB|THE|AND|NEW|TEST|DEMO)$/.test(w[1]) && (w[1].length >= 2 || isCryptoSym(w[1]))) out.symbol = w[1], out._guess = (out._guess || []).concat('symbol'); }
+  if (!out.timeframe) { const t = /\b(\d+)\s*-?\s*(m|min|mins|minute|minutes|h|hr|hour|hours|d|day)\b(?:\s*(?:bars?|candles?|chart|timeframe))?/i.exec(head.join(' ')) || /\b(daily|hourly)\b/i.exec(head.join(' '));
+    const tf = t && normTf(t[2] ? t[1] + t[2] : t[1]); if (tf && /bar|candle|chart|timeframe|daily|hourly|\b\d+\s*(m|min|h)\b/i.test(t[0])) out.timeframe = tf, out._guess = (out._guess || []).concat('timeframe'); }
+  return out;
+}
+const AF_FIELDS = [['name', 'Name', '#f_name'], ['source', 'Data source', '#f_source'], ['symbol', 'Symbol', '#f_symbol'], ['timeframe', 'Timeframe', '#f_timeframe'],
+  ['lookback', 'Lookback', '#f_lookback'], ['capital', 'Capital', '#f_capital'], ['params', 'Params', '#f_params']];
+function applyScriptSettings(code){
+  if (!/^def\s+on_bar\s*\(/m.test(code)) return;
+  const st = scriptSettings(code), want = {};
+  if (st.name) want.name = String(st.name).slice(0, 120);
+  if (st.symbol) want.symbol = String(st.symbol).trim().toUpperCase();
+  const src = st.source && matchSource(st.source), cur = $('#f_source').value;
+  if (src) want.source = src;
+  else if (want.symbol) {               // no source stated: pick one that fits the symbol
+    const crypto = isCryptoSym(want.symbol), curCrypto = /binance|crypto/.test(cur);
+    if (crypto && !curCrypto) want.source = 'binance_spot';
+    else if (!crypto && (curCrypto || cur === 'demo')) want.source = (META?.sources || []).some(x => x.id === 'tiger_stock') ? 'tiger_stock' : 'alpaca_stock';
+  }
+  if (st.timeframe) { const tf = normTf(st.timeframe); if (tf) want.timeframe = tf; }
+  if (st.lookback != null && +st.lookback >= 20) want.lookback = String(Math.min(5000, Math.round(+st.lookback)));
+  if (st.capital != null && isFinite(+String(st.capital).replace(/[$,]/g, ''))) want.capital = String(+String(st.capital).replace(/[$,]/g, ''));
+  if (st.params) want.params = JSON.stringify(st.params, null, 2);
+  const fees = {...(st.fees || {})}; if (st.fee_per_order != null) fees.per_order = st.fee_per_order;
+  const before = {}, changed = [];
+  for (const [k, label, sel] of AF_FIELDS) {
+    if (!(k in want)) continue;
+    const el = $(sel), old = el.value;
+    if (k === 'params') { try { if (JSON.stringify(JSON.parse(old || '{}')) === JSON.stringify(st.params)) continue; } catch(e) {} }
+    if (old === want[k]) continue;
+    if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === want[k])) continue;
+    before[sel] = old; el.value = want[k];
+    changed.push(`<b>${label}</b> ${k === 'params' ? (st._paramsFrom ? `from <code>${esc(st._paramsFrom)}</code>` : 'from the script') : esc(el.tagName === 'SELECT' ? el.selectedOptions[0].textContent : want[k])}${(st._guess || []).includes(k) ? ' <i>(guessed)</i>' : ''}`);
+  }
+  for (const k of FEE_KEYS) if (fees[k] != null && isFinite(+fees[k])) { const el = $('#fee_' + k); if (el.value !== String(+fees[k])) { before['#fee_' + k] = el.value; el.value = String(+fees[k]); } }
+  if (Object.keys(before).some(x => x.startsWith('#fee_'))) changed.push('<b>Fees</b>');
+  if (!changed.length) return;
+  if ('#f_source' in before) updateSymbolHint();
+  const box = $('#autoFill');
+  box.innerHTML = `<span class="af-ic">✦</span><span class="af-t">Filled from the script: ${changed.join(' · ')}</span>
+    <button class="btn sm" type="button" data-af="undo">Undo</button><button class="af-x" type="button" data-af="x" aria-label="Dismiss">×</button>`;
+  box.hidden = false;
+  toast('Filled from the script: ' + changed.map(c => c.replace(/<b>([^<]*)<\/b>.*/, '$1')).join(', ') + ' — Undo is under the code', 'good');
+  box.onclick = e => { const b = e.target.closest('[data-af]'); if (!b) return;
+    if (b.dataset.af === 'undo') { for (const [sel, v] of Object.entries(before)) $(sel).value = v; updateSymbolHint(); toast('Form put back as it was'); }
+    box.hidden = true; };
 }
 
 // ---------- wire up ----------
