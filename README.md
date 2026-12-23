@@ -174,7 +174,8 @@ Versions cover the strategy's settings and code, not its live state, position or
 
 ## Fees
 
-Each strategy has optional **Fees per trade** (Strategy card): $ per order, $ per share or contract, % of trade value
+Each strategy has optional **Fees per trade**, set in **Fee settings** (button on the Strategy card, or the + menu): pick
+or type the amounts, tick the strategies they apply to, Apply. Each change is kept in the strategy's History. Fees are $ per order, $ per share or contract, % of trade value
 (options ×100) and a minimum per order. Every order the hub sends gets its fee: `per order + per unit × qty + % × value`,
 raised to the minimum. In Order records the entry fee is added to the position's cost and the exit fee is taken off,
 so P&L and P&L % are after fees (a spread's close also pays its opening order's fee). Fees apply to orders from the

@@ -782,6 +782,34 @@ def api_update(_h, b, _q, sid, note="before save"):
     return get_strategy(sid)
 
 
+def api_fees(_h, b, _q):
+    """Fee settings: put one set of fees on several strategies. Body {"fees": {...}, "ids": [1, 2]}.
+    Each strategy whose fees change keeps its previous settings in History. Past order records keep their fees."""
+    if not isinstance(b, dict):
+        raise ApiError(400, "JSON object expected")
+    fees, ids = clean_fees(b.get("fees")), b.get("ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+        raise ApiError(400, "Choose at least one strategy")
+    olds = [get_strategy(i) for i in dict.fromkeys(ids)]
+    if not all(olds):
+        raise ApiError(404, "Strategy not found")
+    updated = []
+    for old in olds:
+        if (old.get("fees") or {}) == fees:
+            continue
+        db_exec("INSERT INTO strategy_versions(strategy_id, saved_at, note, data) VALUES(?,?,?,?)",
+                (old["id"], old.get("updated_at") or old.get("created_at") or now_iso(), "before fee settings",
+                 json.dumps(version_of(old))))
+        db_exec("DELETE FROM strategy_versions WHERE strategy_id=? AND id NOT IN "
+                "(SELECT id FROM strategy_versions WHERE strategy_id=? ORDER BY id DESC LIMIT ?)",
+                (old["id"], old["id"], KEEP_VERSIONS))
+        db_exec("UPDATE strategies SET fees=?, updated_at=? WHERE id=?", (json.dumps(fees), now_iso(), old["id"]))
+        updated.append(old["id"])
+    if updated:
+        log(f"fee settings {fees or 'none'} -> strategies {updated}")
+    return {"fees": fees, "updated": updated, "unchanged": [o["id"] for o in olds if o["id"] not in updated]}
+
+
 def api_versions(_h, _b, _q, sid):
     """Earlier saved settings of a strategy, newest first. saved_at = when that version was saved."""
     if not get_strategy(sid):
@@ -980,6 +1008,7 @@ ROUTES = [
     ("POST", r"/api/strategies/(\d+)/run", api_run),
     ("POST", r"/api/test", api_test),
     ("POST", r"/api/webhook-test", api_webhook_test),
+    ("POST", r"/api/fees", api_fees),
     ("GET", r"/api/signals", api_signals),
     ("GET", r"/api/hot-symbols", api_hot),
     ("GET", r"/api/ticker", api_ticker),

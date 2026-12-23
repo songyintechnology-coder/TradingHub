@@ -70,6 +70,28 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .g4f{grid-template-columns:repeat(4,minmax(0,190px))}
 .fees-h{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .fees-h small{text-transform:none;letter-spacing:0;color:var(--dim)}
+.feesum{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.feesum .fs-v{font-size:15px;font-weight:600}.feesum .fs-v.none{color:var(--muted);font-weight:500}
+.modal.fd .mh .ic{background:#fff3b0;color:#7a5c00;font-weight:700;font-size:15px}
+.modal.fd .mb{padding-left:18px}
+.fd-h{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:6px 0 8px;display:flex;align-items:center;gap:10px}
+.fd-h2{margin-top:16px}.fd-all{text-transform:none;letter-spacing:0;font-weight:500}
+.fd-all button{border:0;background:none;color:var(--info,#2563eb);cursor:pointer;font:inherit;padding:0}
+.fd-pre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.fd-p{border:1px solid var(--line2);background:#fff;border-radius:99px;padding:4px 11px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--text)}
+.fd-p.on{background:#fff3b0;border-color:#e6c84a;font-weight:600}
+.fd-in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.fd-in label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}.fd-in input{width:100%;min-width:0}
+.fd-sum{margin-top:8px;font-size:13px;color:var(--muted)}.fd-sum b{color:var(--text)}
+.fd-list{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px}
+.fd-s{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:13.5px;color:var(--text)}
+.fd-s:hover{background:#0000000a}.fd-s .fd-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fd-s .fd-n small{color:var(--muted);font-size:12px}.fd-s .fd-n i.dot{display:inline-block;margin-right:7px;vertical-align:middle}
+.fd-s .fd-c{font-size:12px;color:var(--muted);white-space:nowrap}
+.fd-s.chg .fd-c{text-decoration:line-through}
+.fd-s.chg .fd-c::after{content:" → new";text-decoration:none;display:inline-block;margin-left:4px;color:#7a5c00;font-weight:600}
+.fd-note{font-size:12px}
+@media (max-width:620px){.fd-in{grid-template-columns:repeat(2,minmax(0,1fr))}.fd-s{grid-template-columns:auto minmax(0,1fr)}.fd-s .fd-c{grid-column:2}}
 .g2{grid-template-columns:1fr 1fr}
 .toggle{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;padding-top:20px;white-space:nowrap}
 .toggle input{display:none}
@@ -601,6 +623,8 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
       <button class="am-it am-new" id="newBtn" type="button" role="menuitem"><span class="am-ic">+</span><span><b>Blank strategy</b><small>An empty on_bar to write yourself</small></span></button>
       <div class="am-h">Start from an example</div><div id="amExamples"></div>
       <div class="am-h">Option strategy builder</div><div id="amOptions"></div>
+      <div class="am-h">Settings</div>
+      <button class="am-it" id="amFees" type="button" role="menuitem"><span class="am-ic">$</span><span><b>Fee settings</b><small>Set fees and choose which strategies use them</small></span></button>
     </div>
   </div>
   <div class="slist" id="slist"><div class="empty">Nothing saved yet.</div></div>
@@ -663,8 +687,9 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
     <div class="grid g4f">
       <div><label for="f_capital">Starting amount (USD)</label><input id="f_capital" type="number" min="0" step="any" placeholder="e.g. 10000"></div>
     </div>
-    <div class="fees-h">Fees per trade <small>(optional, in the order's currency; P&amp;L in Order records is after fees)</small></div>
-    <div class="grid g4f">
+    <div class="fees-h">Fees per trade <small>(P&amp;L in Order records is after fees)</small></div>
+    <div class="feesum"><span id="feeSum" class="fs-v">No fees</span><button class="btn sm" type="button" id="feeBtn">Fee settings…</button></div>
+    <div class="grid g4f" hidden>
       <div><label>Per order</label><input id="fee_per_order" type="number" min="0" step="any" placeholder="0"></div>
       <div><label>Per share / contract</label><input id="fee_per_unit" type="number" min="0" step="any" placeholder="0"></div>
       <div><label>% of trade value</label><input id="fee_pct" type="number" min="0" step="any" placeholder="0"></div>
@@ -1205,6 +1230,83 @@ function readFees(){
   }
   return f;
 }
+// fees in plain words: "$3 per order · min $1"
+const feeNum = v => String(+(+v).toFixed(6));
+function feeText(f){
+  f = f || {}; const p = [];
+  if (f.per_order) p.push(`$${feeNum(f.per_order)} per order`);
+  if (f.per_unit) p.push(`$${feeNum(f.per_unit)} per share/contract`);
+  if (f.pct) p.push(`${feeNum(f.pct)}% of value`);
+  if (f.min) p.push(p.length ? `min $${feeNum(f.min)}` : `$${feeNum(f.min)} per order (minimum)`);
+  return p.join(' · ') || 'No fees';
+}
+const feeKey = f => JSON.stringify(FEE_KEYS.map(k => +(f || {})[k] || 0));
+function showFeeSum(){ let f = {}; try { f = readFees(); } catch(e) {} const el = $('#feeSum'); el.textContent = feeText(f); el.classList.toggle('none', !Object.keys(f).length); }
+function feeDialog(){
+  let cur = {}; try { cur = readFees(); } catch(e) {}
+  const unsaved = !CUR, list = LIST.slice();
+  // quick picks: no fees, and every set of fees a strategy already uses
+  const presets = [{f:{}, n:'No fees'}], seen = new Set([feeKey({})]);
+  for (const s of list) { const k = feeKey(s.fees); if (!seen.has(k)) { seen.add(k); presets.push({f:s.fees, n:feeText(s.fees)}); } }
+  const inp = (k, label) => `<label>${label}<input id="fd_${k}" type="number" min="0" step="any" placeholder="0" value="${esc(cur[k] ?? '')}"></label>`;
+  const bg = $('#modalBg');
+  bg.innerHTML = `<div class="modal wide fd" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="mh"><span class="ic sv">$</span><span id="mTitle">Fee settings</span></div>
+    <div class="mb">
+      <div class="fd-h">Fee amount</div>
+      <div class="fd-pre">${presets.map((x, i) => `<button type="button" class="fd-p" data-pre="${i}">${esc(x.n)}</button>`).join('')}</div>
+      <div class="fd-in">${inp('per_order', 'Per order ($)')}${inp('per_unit', 'Per share / contract ($)')}${inp('pct', '% of trade value')}${inp('min', 'Minimum per order ($)')}</div>
+      <div class="fd-sum" id="fd_sum"></div>
+      <div class="fd-h fd-h2">Apply to <span class="fd-all"><button type="button" data-sel="all">All</button> · <button type="button" data-sel="none">None</button></span></div>
+      <div class="fd-list">
+        ${unsaved ? `<label class="fd-s"><input type="checkbox" data-draft checked><span class="fd-n">This new strategy <i>(not saved yet)</i></span><span class="fd-c">${esc(feeText(cur))}</span></label>` : ''}
+        ${list.map(s => { const st = stratState(s); return `<label class="fd-s"><input type="checkbox" data-id="${s.id}"${s.id === CUR ? ' checked' : ''}>
+          <span class="fd-n"><i class="dot ${st.k}"></i>${esc(s.name)} <small>${esc(s.symbol)} · ${esc(s.timeframe)}</small></span>
+          <span class="fd-c" data-cur="${s.id}">${esc(feeText(s.fees))}</span></label>`; }).join('') || '<p>No saved strategies yet.</p>'}
+      </div>
+      <p class="fd-note">Applies to new orders from now on; past order records keep the fees they had. Each change is kept in the strategy's History.</p>
+      <div id="fd_err"></div>
+    </div>
+    <div class="mf"><button class="btn" data-r="0">Cancel</button><button class="btn primary" data-r="1">Apply</button></div></div>`;
+  bg.hidden = false;
+  const read = () => { const f = {}; for (const k of FEE_KEYS) { const v = $('#fd_' + k).value.trim(); if (v === '') continue; if (!(+v >= 0)) throw new Error('Fees must be numbers of 0 or more'); if (+v) f[k] = +v; } return f; };
+  const picked = () => [...bg.querySelectorAll('.fd-list input:checked')];
+  const refresh = () => {
+    let f = null; try { f = read(); $('#fd_err').innerHTML = ''; } catch(e) { $('#fd_err').innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
+    $('#fd_sum').innerHTML = f ? `<b>${esc(feeText(f))}</b>${f.per_unit || f.pct ? '' : ' on every order'}` : '';
+    bg.querySelectorAll('.fd-p').forEach((b, i) => b.classList.toggle('on', !!f && feeKey(presets[i].f) === feeKey(f)));
+    const sel = picked(), chg = f ? sel.filter(x => x.dataset.draft != null ? feeKey(cur) !== feeKey(f) : feeKey((list.find(s => s.id === +x.dataset.id) || {}).fees) !== feeKey(f)) : [];
+    bg.querySelectorAll('.fd-s').forEach(l => l.classList.toggle('chg', !!f && chg.includes(l.querySelector('input'))));
+    const ok = bg.querySelector('[data-r="1"]');
+    ok.disabled = !f || !sel.length;
+    ok.textContent = !sel.length ? 'Choose strategies' : !chg.length ? 'Nothing to change' : `Apply to ${chg.length} strateg${chg.length === 1 ? 'y' : 'ies'}`;
+    if (sel.length && !chg.length) ok.disabled = true;
+  };
+  bg.addEventListener('input', refresh); refresh();
+  const done = () => { bg.hidden = true; bg.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') done(); };
+  document.addEventListener('keydown', onKey);
+  bg.onclick = async e => {
+    if (e.target === bg) return done();
+    const pre = e.target.closest('[data-pre]'), sel = e.target.closest('[data-sel]'), r = e.target.closest('[data-r]');
+    if (pre) { const f = presets[+pre.dataset.pre].f || {}; for (const k of FEE_KEYS) $('#fd_' + k).value = f[k] ?? ''; refresh(); }
+    if (sel) { e.preventDefault(); bg.querySelectorAll('.fd-list input').forEach(x => x.checked = sel.dataset.sel === 'all'); refresh(); }
+    if (!r) return;
+    if (r.dataset.r === '0') return done();
+    let f; try { f = read(); } catch(err) { return; }
+    const sel2 = picked(), ids = sel2.filter(x => x.dataset.id).map(x => +x.dataset.id), draft = sel2.some(x => x.dataset.draft != null);
+    await busy(r, async () => {
+      let res = {updated: []};
+      if (ids.length) res = await api('fees', 'POST', {fees: f, ids});
+      // the open strategy's form shows the new fees too, so a later Save keeps them
+      if (draft || ids.includes(CUR)) { for (const k of FEE_KEYS) $('#fee_' + k).value = f[k] ?? ''; showFeeSum(); }
+      await loadList();
+      const n = res.updated.length + (draft ? 1 : 0);
+      toast(n ? `Fees set to ${feeText(f)} on ${n} strateg${n === 1 ? 'y' : 'ies'}` : 'Fees were already set', 'good');
+      done();
+    });
+  };
+}
 function fillForm(s){
   $('#f_name').value = s.name || ''; $('#f_source').value = s.source || 'binance_spot';
   $('#f_symbol').value = s.symbol || ''; $('#f_timeframe').value = s.timeframe || '5m';
@@ -1213,6 +1315,7 @@ function fillForm(s){
   $('#f_headers').value = JSON.stringify(s.headers || {}, null, 2);
   $('#f_webhooks').value = s.webhooks || ''; $('#f_template').value = s.payload_template || '';
   for (const k of FEE_KEYS) $('#fee_' + k).value = (s.fees || {})[k] ?? '';
+  showFeeSum();
   $('#f_capital').value = s.capital ?? '';
   editor.set(s.code || '');
   updateSymbolHint();
@@ -2468,7 +2571,7 @@ function applyScriptSettings(code){
     changed.push(`<b>${label}</b> ${k === 'params' ? (st._paramsFrom ? `from <code>${esc(st._paramsFrom)}</code>` : 'from the script') : esc(el.tagName === 'SELECT' ? el.selectedOptions[0].textContent : want[k])}${(st._guess || []).includes(k) ? ' <i>(guessed)</i>' : ''}`);
   }
   for (const k of FEE_KEYS) if (fees[k] != null && isFinite(+fees[k])) { const el = $('#fee_' + k); if (el.value !== String(+fees[k])) { before['#fee_' + k] = el.value; el.value = String(+fees[k]); } }
-  if (Object.keys(before).some(x => x.startsWith('#fee_'))) changed.push('<b>Fees</b>');
+  if (Object.keys(before).some(x => x.startsWith('#fee_'))) { changed.push('<b>Fees</b>'); showFeeSum(); }
   if (!changed.length) return;
   if ('#f_source' in before) updateSymbolHint();
   const box = $('#autoFill');
@@ -2477,7 +2580,7 @@ function applyScriptSettings(code){
   box.hidden = false;
   toast('Filled from the script: ' + changed.map(c => c.replace(/<b>([^<]*)<\/b>.*/, '$1')).join(', ') + ' — Undo is under the code', 'good');
   box.onclick = e => { const b = e.target.closest('[data-af]'); if (!b) return;
-    if (b.dataset.af === 'undo') { for (const [sel, v] of Object.entries(before)) $(sel).value = v; updateSymbolHint(); toast('Form put back as it was'); }
+    if (b.dataset.af === 'undo') { for (const [sel, v] of Object.entries(before)) $(sel).value = v; updateSymbolHint(); showFeeSum(); toast('Form put back as it was'); }
     box.hidden = true; };
 }
 
@@ -2499,6 +2602,7 @@ $('#addMenu').onclick = e => {
   const b = e.target.closest('.am-it'); if (!b) return;
   toggleAddMenu(false);
   if (b.id === 'newBtn') newDraft();
+  else if (b.id === 'amFees') feeDialog();
   else if (b.dataset.ex) newDraft(EXAMPLES[b.dataset.ex]);
   else if (b.dataset.opt) startBuilder(b.dataset.opt);
 };
@@ -2528,6 +2632,7 @@ $('#f_params').addEventListener('change', () => {
   try { Object.assign(BCFG, JSON.parse($('#f_params').value)); renderBuilder(); } catch(e) {}
 });
 $('#f_source').onchange = () => { convertSymbol(); updateSymbolHint(); };
+$('#feeBtn').onclick = () => feeDialog();
 $('#tokenBtn').onclick = askToken;
 $('#saveBtn').onclick = e => busy(e.target, save);
 $('#undoBtn').onclick = e => busy(e.target, undoLastSave);
