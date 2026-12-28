@@ -70,6 +70,14 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .g4f{grid-template-columns:repeat(4,minmax(0,190px))}
 .fees-h{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .fees-h small{text-transform:none;letter-spacing:0;color:var(--dim)}
+.osize{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.os-seg{margin-left:0;border-radius:99px;background:#fff}
+.os-seg button{padding:7px 14px;font-size:13px;font-weight:500}
+.os-seg button.on{background:#ffe600;color:#111;font-weight:600}
+.os-in{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:12px;background:#fff;padding:0 12px;height:42px}
+.os-in input{border:0!important;box-shadow:none!important;background:transparent!important;width:120px;padding:0;font-size:15px;outline:none}
+.os-pre,.os-unit{color:var(--muted);font-size:13px;white-space:nowrap}
+.os-hint{font-size:12.5px;color:var(--muted);flex:1;min-width:220px}.os-hint b{color:var(--text)}.os-hint .bad{color:var(--down)}
 .feesum{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .feesum .fs-v{font-size:15px;font-weight:600}.feesum .fs-v.none{color:var(--muted);font-weight:500}
 .modal.fd .mh .ic{background:#fff3b0;color:#7a5c00;font-weight:700;font-size:15px}
@@ -709,6 +717,15 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
     </div>
+    <div class="fees-h">Order size <small>(what each order trades; kept in Params as <code>qty</code> or <code>order_amount</code>)</small></div>
+    <div class="osize">
+      <div class="seg os-seg" id="osMode" role="radiogroup" aria-label="Order size by">
+        <button type="button" data-m="qty" class="on" role="radio" aria-checked="true">Quantity</button>
+        <button type="button" data-m="amount" role="radio" aria-checked="false">Amount ($)</button>
+      </div>
+      <div class="os-in"><span class="os-pre" id="osPre" hidden>$</span><input id="f_osize" type="number" min="0" step="any" placeholder="1" aria-label="Order quantity"><span class="os-unit" id="osUnit">shares</span></div>
+      <span class="os-hint" id="osHint"></span>
+    </div>
     <div class="fees-h">Initial capital <small>(optional; shown with the strategy, and used for equity and return % in Order records — it does not change how the strategy trades)</small></div>
     <div class="grid g4f">
       <div><label for="f_capital">Starting amount (USD)</label><input id="f_capital" type="number" min="0" step="any" placeholder="e.g. 10000"></div>
@@ -1256,6 +1273,58 @@ function readFees(){
   }
   return f;
 }
+// ---- order size: a fixed quantity, or a $ amount the engine turns into a quantity on each candle ----
+let OS_MODE = 'qty', LAST_CLOSE = null;
+function sizeAsset(){
+  const src = (META?.sources || []).find(x => x.id === $('#f_source').value) || {};
+  return src.asset || '';
+}
+function sizeUnit(){
+  const a = sizeAsset(), sym = ($('#f_symbol').value || '').toUpperCase();
+  if (a === 'option') return 'contracts';
+  if (a === 'stock') return 'shares';
+  if (/crypto/.test(a)) return sym.replace(/\/?(USDT|USDC|USD)$/, '') || 'coins';
+  return 'units';
+}
+function sizePrice(){
+  const sym = ($('#f_symbol').value || '').toUpperCase().replace('/', '');
+  if (LAST_CLOSE && LAST_CLOSE.sym === sym && LAST_CLOSE.src === $('#f_source').value) return LAST_CLOSE.close;
+  const t = ((typeof LAST_TICKER !== 'undefined' && LAST_TICKER && LAST_TICKER.items) || []).find(x => x.symbol && (x.symbol.toUpperCase() === sym || sym === x.symbol.toUpperCase() + 'USDT'));
+  return t && !['option', 'demo'].includes(sizeAsset()) ? t.last : null;
+}
+function readParamsSafe(){ try { const p = JSON.parse($('#f_params').value || '{}'); return p && typeof p === 'object' && !Array.isArray(p) ? p : null; } catch(e) { return null; } }
+function setSizeMode(m){
+  OS_MODE = m;
+  $('#osMode').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.m === m); b.setAttribute('aria-checked', b.dataset.m === m); });
+  $('#osPre').hidden = m !== 'amount';
+  $('#f_osize').placeholder = m === 'amount' ? 'e.g. 1000' : '1';
+  $('#f_osize').setAttribute('aria-label', m === 'amount' ? 'Order amount in dollars' : 'Order quantity');
+}
+function sizeHint(){
+  const v = +$('#f_osize').value, unit = sizeUnit(), a = sizeAsset(), el = $('#osHint');
+  $('#osUnit').textContent = OS_MODE === 'amount' ? 'per order' : unit;
+  if (!readParamsSafe()) { el.innerHTML = '<span class="bad">Params is not valid JSON — fix it to change the size here.</span>'; return; }
+  if (OS_MODE === 'qty') { el.textContent = v > 0 ? `Each order: ${fmtQty(v)} ${v === 1 ? unit.replace(/s$/, '') : unit}${a === 'option' ? ' (×100 shares each)' : ''}.` : 'Empty = 1 (or what the code sets).'; return; }
+  const px = sizePrice(), step = +(readParamsSafe() || {}).qty_step || (a === 'stock' || a === 'option' ? 1 : 0.000001);
+  if (!(v > 0)) { el.textContent = 'Enter the $ to spend per order.'; return; }
+  const est = px ? Math.max(step, Math.floor(v / (px * (a === 'option' ? 100 : 1)) / step + 1e-9) * step) : null;
+  el.innerHTML = `Worked out on every candle: $${esc(fmtQty(v))} ÷ price${a === 'option' ? ' × 100' : ''}, rounded down to ${step === 1 ? 'whole ' + esc(unit) : esc(fmtQty(step))}.`
+    + (est ? ` Now ≈ <b>${esc(fmtQty(+est.toFixed(10)))} ${esc(unit)}</b> at ${esc(fmtN(px))}.` : '');
+}
+function syncSizeFromParams(){
+  const p = readParamsSafe() || {};
+  if (+p.order_amount > 0) { setSizeMode('amount'); $('#f_osize').value = p.order_amount; }
+  else { setSizeMode('qty'); $('#f_osize').value = p.qty ?? ''; }
+  sizeHint();
+}
+function writeSizeToParams(){
+  const p = readParamsSafe(); if (!p) { sizeHint(); return; }
+  const raw = $('#f_osize').value.trim(), v = +raw;
+  if (OS_MODE === 'amount') { if (raw !== '' && v > 0) p.order_amount = v; else delete p.order_amount; }
+  else { delete p.order_amount; if (raw !== '' && v > 0) p.qty = v; else delete p.qty; }
+  $('#f_params').value = JSON.stringify(p, null, 2);
+  sizeHint();
+}
 // fees in plain words: "$3 per order · min $1"
 const feeNum = v => String(+(+v).toFixed(6));
 function feeText(f){
@@ -1339,6 +1408,7 @@ function fillForm(s){
   $('#f_symbol').value = s.symbol || ''; $('#f_timeframe').value = s.timeframe || '5m';
   $('#f_lookback').value = s.lookback || 300; $('#f_enabled').checked = !!s.enabled;
   $('#f_params').value = JSON.stringify(s.params || {}, null, 2);
+  syncSizeFromParams();
   $('#f_headers').value = JSON.stringify(s.headers || {}, null, 2);
   $('#f_webhooks').value = s.webhooks || ''; $('#f_template').value = s.payload_template || '';
   for (const k of FEE_KEYS) $('#fee_' + k).value = (s.fees || {})[k] ?? '';
@@ -1745,6 +1815,7 @@ async function runTest(mode){
 }
 function showResult(r, mode){
   const m = $('#outMsg');
+  if (r && r.ok && r.close) { LAST_CLOSE = {sym: ($('#f_symbol').value || '').toUpperCase().replace('/', ''), src: $('#f_source').value, close: r.close}; sizeHint(); }
   const n = (r.signals || []).length;
   if (!r.ok) { m.className = 'out-msg bad'; m.textContent = '✗ ' + r.error; showTab('logs'); }
   else if (r.skipped) { m.className = 'out-msg'; m.textContent = `Bar ${barT(r.bar_time)} was already processed — waiting for the next candle close.`; }
@@ -2407,6 +2478,7 @@ function renderLegs(){
 }
 function applyBuilder(regenCode){
   $('#f_params').value = JSON.stringify(builderParams(BCFG), null, 2);
+  syncSizeFromParams();
   if (regenCode) {
     const cur = editor.get();
     if (cur.trim() && cur !== lastGenerated &&
@@ -2428,6 +2500,7 @@ function startBuilder(type){
   renderBuilder();
   lastGenerated = generateCode(BCFG); editor.set(lastGenerated);
   $('#f_params').value = JSON.stringify(builderParams(BCFG), null, 2);
+  syncSizeFromParams();
   updateSymbolHint();
   $('#builder').scrollIntoView({behavior:'smooth', block:'start'});
 }
@@ -2610,13 +2683,14 @@ function applyScriptSettings(code){
   if (Object.keys(before).some(x => x.startsWith('#fee_'))) { changed.push('<b>Fees</b>'); showFeeSum(); }
   if (!changed.length) return;
   if ('#f_source' in before) updateSymbolHint();
+  syncSizeFromParams();
   const box = $('#autoFill');
   box.innerHTML = `<span class="af-ic">✦</span><span class="af-t">Filled from the script: ${changed.join(' · ')}</span>
     <button class="btn sm" type="button" data-af="undo">Undo</button><button class="af-x" type="button" data-af="x" aria-label="Dismiss">×</button>`;
   box.hidden = false;
   toast('Filled from the script: ' + changed.map(c => c.replace(/<b>([^<]*)<\/b>.*/, '$1')).join(', ') + ' — Undo is under the code', 'good');
   box.onclick = e => { const b = e.target.closest('[data-af]'); if (!b) return;
-    if (b.dataset.af === 'undo') { for (const [sel, v] of Object.entries(before)) $(sel).value = v; updateSymbolHint(); showFeeSum(); toast('Form put back as it was'); }
+    if (b.dataset.af === 'undo') { for (const [sel, v] of Object.entries(before)) $(sel).value = v; updateSymbolHint(); showFeeSum(); syncSizeFromParams(); toast('Form put back as it was'); }
     box.hidden = true; };
 }
 
@@ -2668,6 +2742,16 @@ $('#f_params').addEventListener('change', () => {
 });
 $('#f_source').onchange = () => { convertSymbol(); updateSymbolHint(); };
 $('#feeBtn').onclick = () => feeDialog();
+$('#osMode').onclick = e => {
+  const b = e.target.closest('[data-m]'); if (!b || b.dataset.m === OS_MODE) return;
+  const p = readParamsSafe() || {};
+  setSizeMode(b.dataset.m);
+  $('#f_osize').value = b.dataset.m === 'amount' ? (p.order_amount || '') : (p.qty ?? '');
+  writeSizeToParams(); $('#f_osize').focus();
+};
+$('#f_osize').addEventListener('input', writeSizeToParams);
+$('#f_params').addEventListener('input', () => syncSizeFromParams());
+$('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint);
 $('#sideFees').onclick = () => feeDialog();
 function setStrats(open){
   $('#slist').hidden = !open; const b = $('#stratTg');

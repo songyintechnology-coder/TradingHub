@@ -172,6 +172,17 @@ Each save keeps the version it replaces (the last 30 per strategy, in the `strat
 (that version against the current one) and **Restore**. A restore is itself kept as a version, so it can be undone.
 Versions cover the strategy's settings and code, not its live state, position or orders.
 
+## Order size
+
+The Strategy card's **Order size** sets what each order trades, kept in Params:
+
+- **Quantity** — `"qty"`: the same number every order (shares, contracts or coins). Strategies read it as `ctx.params["qty"]`
+  and it is the default `qty` of any signal that doesn't give one.
+- **Amount ($)** — `"order_amount"`: dollars per order. On every candle the hub sets `ctx.params["qty"]` (and `ctx.order_qty`)
+  to amount ÷ price, rounded down: whole shares for stocks, whole contracts (price × 100) for options, 0.000001 for crypto,
+  or Params `"qty_step"`; never below one step. A strategy that exits with `ctx.params["qty"]` instead of its position may
+  then close a slightly different size than it opened, so exit with the position (or the lot's own qty).
+
 ## Fees
 
 Each strategy has optional **Fees per trade**, set in **Fee settings** (button on the Strategy card, or the + menu): pick

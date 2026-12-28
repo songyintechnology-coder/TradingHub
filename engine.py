@@ -706,6 +706,22 @@ INDICATORS = dict(sma=sma, ema=ema, rma=rma, rsi=rsi, atr=atr, macd=macd, bbands
 # --------------------------------------------------------------------------- #
 # Strategy context
 # --------------------------------------------------------------------------- #
+def order_qty_for_amount(amount, price, source, params=None, option=False):
+    """How many units `amount` dollars buys at `price`: whole shares for stocks, whole contracts (x100) for options,
+    down to Params "qty_step" (or 0.000001) for crypto. Rounded down, but never below one step."""
+    if not price or price <= 0:
+        return None
+    asset = SOURCES.get(source, {}).get("asset", "")
+    option = option or asset == "option"
+    unit_cost = price * (100 if option else 1)
+    step = _num((params or {}).get("qty_step"))
+    if not step or step <= 0:
+        step = 1 if (option or asset == "stock") else 0.000001
+    q = math.floor(amount / unit_cost / step + 1e-9) * step
+    q = max(q, step)
+    return int(round(q)) if float(step).is_integer() else float(f"{q:.10g}")
+
+
 class Ctx:
     """The `ctx` object passed to on_bar(df, ctx)."""
 
@@ -725,6 +741,13 @@ class Ctx:
         self.time = df.index[-1].to_pydatetime() if len(df) else None
         self.close = float(df["close"].iloc[-1]) if len(df) else None
         self._cache = cache if cache is not None else {}
+        # Order size by amount: Params "order_amount" ($ per order) sets "qty" from this bar's price
+        amt = _num(self.params.get("order_amount"))
+        if amt and amt > 0:
+            q = order_qty_for_amount(amt, self.close, self.source, self.params, bool(self.contract))
+            if q is not None:
+                self.params = {**self.params, "qty": q}
+        self.order_qty = self.params.get("qty", 1)
 
     def candles(self, symbol=None, timeframe=None, limit=300, source=None) -> pd.DataFrame:
         """Extra closed candles, e.g. a higher timeframe or another symbol."""
