@@ -77,7 +77,7 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .os-in{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:12px;background:#fff;padding:0 12px;height:42px}
 .os-in input{border:0!important;box-shadow:none!important;background:transparent!important;width:120px;padding:0;font-size:15px;outline:none}
 .os-pre,.os-unit{color:var(--muted);font-size:13px;white-space:nowrap}
-.os-hint{font-size:12.5px;color:var(--muted);flex:1;min-width:220px}.os-hint b{color:var(--text)}.os-hint .bad{color:var(--down)}
+.os-np{color:var(--dim)}.os-hint{font-size:12.5px;color:var(--muted);flex:1;min-width:220px}.os-hint b{color:var(--text)}.os-hint .bad{color:var(--down)}
 .feesum{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .feesum .fs-v{font-size:15px;font-weight:600}.feesum .fs-v.none{color:var(--muted);font-weight:500}
 .modal.fd .mh .ic{background:#fff3b0;color:#7a5c00;font-weight:700;font-size:15px}
@@ -1304,12 +1304,19 @@ function sizeHint(){
   const v = +$('#f_osize').value, unit = sizeUnit(), a = sizeAsset(), el = $('#osHint');
   $('#osUnit').textContent = OS_MODE === 'amount' ? 'per order' : unit;
   if (!readParamsSafe()) { el.innerHTML = '<span class="bad">Params is not valid JSON — fix it to change the size here.</span>'; return; }
-  if (OS_MODE === 'qty') { el.textContent = v > 0 ? `Each order: ${fmtQty(v)} ${v === 1 ? unit.replace(/s$/, '') : unit}${a === 'option' ? ' (×100 shares each)' : ''}.` : 'Empty = 1 (or what the code sets).'; return; }
+  if (OS_MODE === 'qty') {
+    if (!(v > 0)) { el.textContent = 'Empty = 1 (or what the code sets).'; return; }
+    const px = sizePrice(), mult = a === 'option' ? 100 : 1;
+    el.innerHTML = `Each order: ${esc(fmtQty(v))} ${esc(v === 1 ? unit.replace(/s$/, '') : unit)}${a === 'option' ? ' (×100 shares each)' : ''}`
+      + (px ? ` ≈ <b>${esc(fmtMoney(v * px * mult))}</b> at ${esc((+px).toLocaleString("en-US", {maximumFractionDigits: 4}))}${mult > 1 ? ' × 100' : ''}.`
+            : `. <span class="os-np">Run <i>Test latest bar</i> to see the $ amount.</span>`);
+    return;
+  }
   const px = sizePrice(), step = +(readParamsSafe() || {}).qty_step || (a === 'stock' || a === 'option' ? 1 : 0.000001);
   if (!(v > 0)) { el.textContent = 'Enter the $ to spend per order.'; return; }
   const est = px ? Math.max(step, Math.floor(v / (px * (a === 'option' ? 100 : 1)) / step + 1e-9) * step) : null;
   el.innerHTML = `Worked out on every candle: $${esc(fmtQty(v))} ÷ price${a === 'option' ? ' × 100' : ''}, rounded down to ${step === 1 ? 'whole ' + esc(unit) : esc(fmtQty(step))}.`
-    + (est ? ` Now ≈ <b>${esc(fmtQty(+est.toFixed(10)))} ${esc(unit)}</b> at ${esc(fmtN(px))}.` : '');
+    + (est ? ` Now ≈ <b>${esc(fmtQty(+est.toFixed(10)))} ${esc(unit)}</b> at ${esc((+px).toLocaleString("en-US", {maximumFractionDigits: 4}))}.` : '');
 }
 function syncSizeFromParams(){
   const p = readParamsSafe() || {};
