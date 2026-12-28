@@ -63,6 +63,10 @@ WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT", "15"))
 
 POOL = ThreadPoolExecutor(max_workers=int(os.getenv("WORKERS", "8")))
 RUNNING: set[int] = set()
+# a run refused by a data rate limit (HTTP 429, e.g. the shared Tiger candle service) is run again just after the
+# next minute starts, on the same candle: {strategy id: (when, tries so far)}
+RETRY_AT: dict[int, tuple[float, int]] = {}
+RATE_LIMIT_RETRIES = int(os.getenv("RATE_LIMIT_RETRIES", "2"))
 _run_lock = threading.Lock()
 _db_lock = threading.Lock()
 
@@ -622,10 +626,18 @@ def process_live(sid: int, origin: str = "auto") -> dict:
             return {"ok": False, "error": "Strategy not found"}
         res = run_engine(make_job(s, "live"), RUN_TIMEOUT)
         ts = now_iso()
+        pending = RETRY_AT.pop(sid, None)                     # this run does the work of a pending retry
+        tries = pending[1] if pending and origin == "retry" else 0
         if not res.get("ok"):
-            db_exec("UPDATE strategies SET last_run=?, last_error=? WHERE id=?",
-                    (ts, (res.get("error") or "error")[:2000], sid))
-            log(f"#{sid} {s['name']}: ERROR {res.get('error')}")
+            err = res.get("error") or "error"
+            if "HTTP 429" in err and origin in ("auto", "retry") and tries < RATE_LIMIT_RETRIES:
+                at = (time.time() // 60 + 1) * 60 + 3          # limits like Tiger's reset each minute
+                RETRY_AT[sid] = (at, tries + 1)
+                err = (f"Data rate limit reached (HTTP 429) — trying again at "
+                       f"{datetime.fromtimestamp(at, timezone.utc).strftime('%H:%M:%S')} UTC "
+                       f"(try {tries + 2} of {RATE_LIMIT_RETRIES + 1}). {err}")
+            db_exec("UPDATE strategies SET last_run=?, last_error=? WHERE id=?", (ts, err[:2000], sid))
+            log(f"#{sid} {s['name']}: ERROR {err}")
             return res
         if res.get("skipped"):
             db_exec("UPDATE strategies SET last_run=? WHERE id=?", (ts, sid))
@@ -633,12 +645,12 @@ def process_live(sid: int, origin: str = "auto") -> dict:
         bar_time, urls, sent, failures = res["bar_time"], targets(s), [], []
         pos, avg = float(s.get("position") or 0), s.get("avg_price")
         for i, sig in enumerate(res.get("signals") or []):
-            pos, avg, rec = record_order(s, sig, bar_time, i, origin, pos, avg, urls)
+            pos, avg, rec = record_order(s, sig, bar_time, i, "auto" if origin == "retry" else origin, pos, avg, urls)
             sent.append(rec)
             if rec["fail"]:
                 failures.append(rec["fail"])
         for j, sig in enumerate(res.get("blocked") or []):
-            record_order(s, sig, bar_time, 100 + j, origin, pos, avg, urls, blocked=True)
+            record_order(s, sig, bar_time, 100 + j, "auto" if origin == "retry" else origin, pos, avg, urls, blocked=True)
         db_exec("UPDATE strategies SET state=?, position=?, avg_price=?, last_bar_time=?, last_run=?, last_error=? WHERE id=?",
                 (json.dumps(res.get("state") or {}), res.get("position") or 0, avg, bar_time, ts,
                  ("Webhook failed — " + " | ".join(failures))[:2000] if failures else None, sid))
@@ -775,7 +787,13 @@ def scheduler_loop():
             for r in db_exec("SELECT id, timeframe, source FROM strategies WHERE enabled IN (1, 2)"):
                 sid = r["id"]
                 if r["source"] in REGULAR_HOURS_SOURCES and not open_now:
+                    RETRY_AT.pop(sid, None)
                     continue   # no new candles outside 9:30 AM-4:00 PM New York: don't load the shared Tiger service
+                due = RETRY_AT.get(sid)
+                if due and now >= due[0] and sid not in RUNNING:
+                    RETRY_AT[sid] = (float("inf"), due[1])   # submitted; process_live picks up the count
+                    POOL.submit(process_live, sid, "retry")
+                    continue
                 # check at least every 15 min, so session-aligned bars (stocks 1h/4h/1d) are caught
                 step = min(TF_SECONDS.get(r["timeframe"], 300), 900)
                 slot = int(now // step * step)
