@@ -183,6 +183,12 @@ The Strategy card's **Order size** sets what each order trades, kept in Params:
   or Params `"qty_step"`; never below one step. A strategy that exits with `ctx.params["qty"]` instead of its position may
   then close a slightly different size than it opened, so exit with the position (or the lot's own qty).
 
+### Max lots
+
+When the code has a lot limit (`max_lots`, `levels`, `max_levels`, `max_positions`, …) a **Max lots** field appears
+next to Order size, which then reads *Qty per lot*. The hint shows the most the strategy can hold, e.g.
+"3 lots × 0.002 = 0.006 BTC ≈ $293.52". Empty = the code's default; a value goes into Params and, on Save, the code.
+
 ### Take profit / Stop loss
 
 The Strategy card's **Take profit %** and **Stop loss %** use the code's own setting, whatever it is called: the first

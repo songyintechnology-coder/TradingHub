@@ -92,6 +92,9 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .os-in{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:12px;background:#fff;padding:0 12px;height:42px}
 .os-in input{border:0!important;box-shadow:none!important;background:transparent!important;width:120px;padding:0;font-size:15px;outline:none}
 .os-pre,.os-unit{color:var(--muted);font-size:13px;white-space:nowrap}
+.ml-f{display:flex;align-items:center;gap:8px}.ml-f label{font-size:13px;color:var(--muted);white-space:nowrap}
+.ml-f .os-in{width:120px}.ml-f input{width:56px}
+.os-hint .ml-h{display:block;margin-top:2px}
 .os-np{color:var(--dim)}.os-hint{font-size:12.5px;color:var(--muted);flex:1;min-width:220px}.os-hint b{color:var(--text)}.os-hint .bad{color:var(--down)}
 .feesum{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .feesum .fs-v{font-size:15px;font-weight:600}.feesum .fs-v.none{color:var(--muted);font-weight:500}
@@ -741,13 +744,14 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
     </div>
-    <div class="fees-h">Order size <small>(what each order trades; kept in Params as <code>qty</code> or <code>order_amount</code>)</small></div>
+    <div class="fees-h"><span id="osTitle">Order size</span> <small id="osSub">(what each order trades; kept in Params as <code>qty</code> or <code>order_amount</code>)</small></div>
     <div class="osize">
       <div class="seg os-seg" id="osMode" role="radiogroup" aria-label="Order size by">
         <button type="button" data-m="qty" class="on" role="radio" aria-checked="true">Quantity</button>
         <button type="button" data-m="amount" role="radio" aria-checked="false">Amount ($)</button>
       </div>
       <div class="os-in"><span class="os-pre" id="osPre" hidden>$</span><input id="f_osize" type="number" min="0" step="any" placeholder="1" aria-label="Order quantity"><span class="os-unit" id="osUnit">shares</span></div>
+      <div class="ml-f" id="mlWrap" hidden><label for="f_maxlots">Max lots</label><div class="os-in"><input id="f_maxlots" type="number" min="1" step="1" aria-label="Max lots"><span class="os-unit">lots</span></div></div>
       <span class="os-hint" id="osHint"></span>
     </div>
     <div class="fees-h">Take profit / Stop loss <small>(% from the buy price; empty = the code's own default; 0 = exit when the price is back at the buy price)</small></div>
@@ -1238,7 +1242,7 @@ function setupEditor(){
                  'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-Enter': () => runTest('test'), 'Cmd-Enter': () => runTest('test')}});
     editor = {get: () => cm.getValue(), set: v => { cm.setValue(v); cm.clearHistory(); },
               replaceAt: (a, b, t) => cm.replaceRange(t, cm.posFromIndex(a), cm.posFromIndex(b), '+qty')};
-    let tpslT; cm.on('change', () => { clearTimeout(tpslT); tpslT = setTimeout(() => { try { refreshTpsl(); } catch(e) {} }, 300); });
+    let tpslT; cm.on('change', () => { clearTimeout(tpslT); tpslT = setTimeout(() => { try { refreshMaxLots(); refreshTpsl(); sizeHint(); } catch(e) {} }, 300); });
     cm.on('change', (c, ch) => { if (ch.origin === 'paste' && ch.text.length > 3 && /def\s+on_bar\s*\(/.test(ch.text.join('\n'))) setTimeout(() => applyScriptSettings(cm.getValue())); });
   } else {
     editor = {get: () => ta.value, set: v => { ta.value = v; }, replaceAt: (a, b, t) => { ta.value = ta.value.slice(0, a) + t + ta.value.slice(b); }};
@@ -1335,15 +1339,61 @@ function setSizeMode(m){
   $('#f_osize').placeholder = m === 'amount' ? 'e.g. 1000' : '1';
   $('#f_osize').setAttribute('aria-label', m === 'amount' ? 'Order amount in dollars' : 'Order quantity');
 }
+// ---- max lots: bound to the code's own setting (max_lots, levels, ...) ----
+const ML_KEYS = ['max_lots', 'max_lot', 'levels', 'max_levels', 'max_layers', 'max_positions', 'max_entries'];
+let MAXL = null;
+function refreshMaxLots(){
+  const code = editor.get(), params = readParamsSafe() || {};
+  MAXL = null;
+  for (const k of ML_KEYS) { const d = codeDefault(code, k); if (d !== null) { MAXL = {key: k, def: d}; break; } }
+  if (!MAXL) for (const k of ML_KEYS) if (k in params) { MAXL = {key: k, def: null}; break; }
+  const el = $('#f_maxlots');
+  $('#mlWrap').hidden = !MAXL;
+  $('#osTitle').textContent = MAXL ? 'Order size · Qty per lot' : 'Order size';
+  $('#osSub').innerHTML = MAXL ? `(what one lot buys, at most <code>${esc(MAXL.key)}</code> lots open; kept in Params as <code>qty</code> or <code>order_amount</code>)`
+    : '(what each order trades; kept in Params as <code>qty</code> or <code>order_amount</code>)';
+  if (!MAXL) return;
+  if (document.activeElement !== el) el.value = params[MAXL.key] ?? '';
+  el.placeholder = MAXL.def !== null ? String(MAXL.def) : '';
+  $('#mlWrap').title = `${MAXL.key} in the code${MAXL.def !== null ? ` (default ${MAXL.def})` : ''}; empty = the code's default`;
+}
+const maxLots = () => { if (!MAXL) return null; const v = +$('#f_maxlots').value; return v > 0 ? v : MAXL.def; };
+function writeMaxLots(){
+  if (!MAXL) return;
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
+  const raw = $('#f_maxlots').value.trim();
+  if (raw !== '' && +raw >= 1) p[MAXL.key] = Math.floor(+raw); else delete p[MAXL.key];
+  $('#f_params').value = JSON.stringify(p, null, 2);
+  sizeHint();
+}
 function sizeHint(){
   try { tpslAmounts(); } catch(e) {}
+  try { sizeHintBase(); } finally { maxLotsHint(); }
+}
+// "Most it holds: 3 lots × 0.002 = 0.006 BTC ≈ $293.52"
+function maxLotsHint(){
+  const el = $('#osHint'); el.querySelector('.ml-h')?.remove();
+  const n = maxLots(); if (!MAXL || !(n > 0) || !readParamsSafe()) return;
+  const unit = sizeUnit(), a = sizeAsset(), px = sizePrice(), mult = a === 'option' ? 100 : 1, eq = effectiveQty();
+  const span = document.createElement('span'); span.className = 'ml-h';
+  if (OS_MODE === 'amount') {
+    const v = +$('#f_osize').value;
+    span.innerHTML = v > 0 ? `Most it holds: ${esc(fmtQty(n))} lots × $${esc(fmtQty(v))} = <b>${esc(fmtMoney(n * v))}</b>.` : '';
+  } else if (eq) {
+    const tot = +(n * eq.q).toFixed(10);
+    span.innerHTML = `Most it holds: ${esc(fmtQty(n))} lot${n === 1 ? '' : 's'} × ${esc(fmtQty(eq.q))}${eq.fixed ? ' (fixed in code)' : ''} = <b>${esc(fmtQty(tot))} ${esc(unit)}</b>`
+      + (px ? ` ≈ <b>${esc(fmtMoney(+(tot * px * mult).toFixed(2)))}</b>.` : '.');
+  }
+  if (span.innerHTML) el.appendChild(span);
+}
+function sizeHintBase(){
   const v = +$('#f_osize').value, unit = sizeUnit(), a = sizeAsset(), el = $('#osHint');
   $('#osUnit').textContent = OS_MODE === 'amount' ? 'per order' : unit;
   if (!readParamsSafe()) { el.innerHTML = '<span class="bad">Params is not valid JSON — fix it to change the size here.</span>'; return; }
   if (OS_MODE === 'qty') {
     if (!(v > 0)) { el.textContent = 'Empty = 1 (or what the code sets).'; return; }
     const px = sizePrice(), mult = a === 'option' ? 100 : 1;
-    el.innerHTML = `Each order: ${esc(fmtQty(v))} ${esc(v === 1 ? unit.replace(/s$/, '') : unit)}${a === 'option' ? ' (×100 shares each)' : ''}`
+    el.innerHTML = `${MAXL ? "Each lot" : "Each order"}: ${esc(fmtQty(v))} ${esc(v === 1 ? unit.replace(/s$/, '') : unit)}${a === 'option' ? ' (×100 shares each)' : ''}`
       + (px ? ` ≈ <b>${esc(fmtMoney(v * px * mult))}</b> at ${esc((+px).toLocaleString("en-US", {maximumFractionDigits: 4}))}${mult > 1 ? ' × 100' : ''}.`
             : `. <span class="os-np">Run <i>Test latest bar</i> to see the $ amount.</span>`);
     return;
@@ -1596,6 +1646,7 @@ function fillForm(s){
   $('#f_capital').value = s.capital ?? '';
   editor.set(s.code || '');
   updateSymbolHint();
+  refreshMaxLots();
   refreshTpsl();
 }
 function updateSymbolHint(){
@@ -2971,7 +3022,8 @@ $('#osMode').onclick = e => {
   writeSizeToParams(); $('#f_osize').focus();
 };
 $('#f_osize').addEventListener('input', writeSizeToParams);
-$('#f_params').addEventListener('input', () => { syncSizeFromParams(); refreshTpsl(); });
+$('#f_params').addEventListener('input', () => { refreshMaxLots(); syncSizeFromParams(); refreshTpsl(); });
+$('#f_maxlots').addEventListener('input', writeMaxLots);
 $('#f_tp').addEventListener('input', () => writeTpsl('tp'));
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
 $('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
