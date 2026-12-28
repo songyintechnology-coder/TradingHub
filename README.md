@@ -217,6 +217,15 @@ inline dicts such as `{"action": "buy", "qty": 1}`, computed values, keys writte
 places, and `qty` while Order size is an Amount. The Save dialog lists the code change and History keeps it. Typing a
 quantity in Order size updates the code's `qty` line straight away.
 
+## Trading accounts
+
+**Trading accounts** (sidebar) keeps named places to send orders: a name, broker / platform, the account's webhook
+URL(s), an optional **account ID** and optional headers. On each strategy, **Trading account** chooses which
+account(s) it trades; its orders go to every chosen account, plus any other webhook URLs on the strategy. Each account
+gets the body with its own fields: `account` (the account ID, also in the default JSON when set), `account.name` and
+`account.broker` for templates. An account used by a strategy can't be deleted. API: `GET/POST /api/accounts`,
+`PUT/DELETE /api/accounts/{id}`; a strategy's `account_ids` is a list of account ids.
+
 ## Reset order records
 
 **Reset…** in Order records clears the records shown (this strategy, or all strategies in the *All strategies* view)

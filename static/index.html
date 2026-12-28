@@ -223,6 +223,23 @@ details.help pre{margin-top:10px;max-height:none}
 .btn.hold{background:var(--info);border-color:var(--info);color:#06101a;font-weight:600}
 .modal .mb ul{margin:6px 0;padding-left:18px}.modal .mb li{margin:3px 0;color:var(--text);font-family:var(--mono);font-size:12.5px}
 .ohead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.acc-pick{margin-bottom:16px}.acc-ph{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.acc-chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.acc-chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line2);border-radius:12px;background:#fff;cursor:pointer;margin:0;font-size:13.5px;line-height:1.25}
+.acc-chip input{display:none}.acc-chip small{display:block;color:var(--muted);font-size:11.5px}
+.acc-chip .ck{width:16px;height:16px;border-radius:5px;border:1.5px solid var(--line2);flex:none;position:relative}
+.acc-chip.on{border-color:var(--up);background:#f0fbf3}.acc-chip.on .ck{background:var(--up);border-color:var(--up)}
+.acc-chip.on .ck::after{content:"";position:absolute;left:4.5px;top:1.5px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.acc-add{border:1px dashed var(--line2);background:none;border-radius:12px;padding:8px 12px;cursor:pointer;color:var(--muted);font:inherit;font-size:13px}
+.acc-add:hover{color:var(--text);border-color:var(--text)}
+.acc-sum{font-size:12.5px;color:var(--muted)}.acc-sum b{color:var(--text)}.acc-sum .warn0{color:#b45309}
+.accd .acc-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.acc-row{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.acc-i{flex:1;min-width:0}.acc-i small{display:block;color:var(--muted);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.acc-form{border:1px solid var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.acc-form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;margin:0}.acc-form small{color:var(--dim)}
+.acc-fg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.acc-fb{display:flex;justify-content:flex-end;gap:6px}
+@media (max-width:700px){.acc-fg{grid-template-columns:1fr}}
 .btn.danger-ghost{color:var(--down)}.btn.danger-ghost:hover{border-color:var(--down)}
 .oundo{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:#fff8d6;border:1px solid #f1dc7a;font-size:13px;color:#4a3f00}
 .oundo span{flex:1}.oundo .af-x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#8a7a2a}
@@ -529,6 +546,7 @@ aside.strats-closed .sh-chev{transform:rotate(-90deg)}
 .side-link{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--side-line,#2a2a2a);background:var(--side2,#1a1a1a);color:var(--side-text);border-radius:12px;padding:9px 10px;font:inherit;text-align:left;cursor:pointer}
 .side-link:hover{border-color:#ffe600;background:#1f1f1f}
 .side-link .sl-ic{width:28px;height:28px;border-radius:8px;background:#ffe600;color:#111;display:grid;place-items:center;font-weight:800;flex:none}
+.side-link .sl-ic svg,.ic.acc svg{width:16px;height:16px}.side-link .sl-ic.acc{background:#dbeafe;color:#1e3a8a}
 .side-link .sl-t{display:flex;flex-direction:column;min-width:0;flex:1}
 .side-link .sl-t b{font-size:14px;font-weight:600}
 .side-link .sl-t small{font-size:11.5px;color:var(--side-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -686,6 +704,10 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <span class="sl-ic">$</span><span class="sl-t"><b>Fees</b><small id="sideFeesSub">Set fees per strategy</small></span>
       <svg class="sl-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
+    <button type="button" class="side-link" id="sideAccts" title="Trading accounts">
+      <span class="sl-ic acc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6.5L8 3l6 3.5M3.5 7v5M6.5 7v5M9.5 7v5M12.5 7v5M2 13.5h12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="sl-t"><b>Trading accounts</b><small id="sideAcctsSub">Where orders are sent</small></span>
+      <svg class="sl-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </div>
  </div>
 </aside>
@@ -812,10 +834,16 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
   </section>
 
   <section class="card">
-    <h2>Webhook</h2>
+    <h2>Trading account &amp; webhook</h2>
+    <div class="acc-pick">
+      <div class="acc-ph"><label>Trading account <small>(orders go to every account chosen)</small></label>
+        <button type="button" class="linkbtn" id="accManage">Manage accounts…</button></div>
+      <div class="acc-chips" id="accChips"></div>
+      <div class="acc-sum" id="accSum"></div>
+    </div>
     <div class="grid g2">
       <div>
-        <label>Webhook URL(s) — one per line</label>
+        <label>Other webhook URL(s) — one per line <small>(optional)</small></label>
         <textarea id="f_webhooks" rows="3" spellcheck="false" placeholder="https://your-site.com/webhook"></textarea>
         <label style="margin-top:10px">Extra headers (JSON)</label>
         <textarea id="f_headers" rows="3" spellcheck="false" placeholder='{"X-Webhook-Secret": "…"}'>{}</textarea>
@@ -1212,7 +1240,7 @@ def on_bar(df, ctx):
             "expiry": c["expiry"], "price": c["ask"] or c["last"] or ctx.close}
 `},
 };
-const PLACEHOLDERS = ['action','symbol','qty','price','strategy','signal_id','exchange','asset','timeframe','bar_time','time','position','comment','param.secret',
+const PLACEHOLDERS = ['account','account.name','account.broker','action','symbol','qty','price','strategy','signal_id','exchange','asset','timeframe','bar_time','time','position','comment','param.secret',
                       'legs','limit_price','price_type','strategy_type','expiry','reason'];
 const TEMPLATE = `{
   "secret": "{{param.secret}}",
@@ -1285,7 +1313,8 @@ function readForm(){
   return {name: $('#f_name').value, source: $('#f_source').value, symbol: $('#f_symbol').value,
           timeframe: $('#f_timeframe').value, lookback: +$('#f_lookback').value || 300,
           enabled: $('#f_enabled').checked, code: editor.get(), params, headers,
-          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value, fees: readFees(), capital: readCapital()};
+          webhooks: $('#f_webhooks').value, payload_template: $('#f_template').value, fees: readFees(), capital: readCapital(),
+          account_ids: readAccounts()};
 }
 function readCapital(){
   const v = $('#f_capital').value.trim();
@@ -1641,6 +1670,7 @@ function fillForm(s){
   syncSizeFromParams();
   $('#f_headers').value = JSON.stringify(s.headers || {}, null, 2);
   $('#f_webhooks').value = s.webhooks || ''; $('#f_template').value = s.payload_template || '';
+  FORM_ACCTS = [...(s.account_ids || [])]; renderAccChips();
   for (const k of FEE_KEYS) $('#fee_' + k).value = (s.fees || {})[k] ?? '';
   showFeeSum();
   $('#f_capital').value = s.capital ?? '';
@@ -1733,12 +1763,13 @@ async function setStatus(id, want, btn){
   const hooks = hookList(s);
   const unsaved = id === CUR && (() => { try { const f = readForm();
     return f.code !== s.code || JSON.stringify(f.params) !== JSON.stringify(s.params) || f.symbol !== s.symbol ||
-           f.timeframe !== s.timeframe || f.source !== s.source || f.webhooks !== s.webhooks; } catch(e) { return true; } })();
-  const hookTxt = hooks.length ? `<b>${hooks.length} webhook${hooks.length > 1 ? 's' : ''}</b> (${esc(hooks.map(shortUrl).join(', '))})` : '<b>no webhook</b>';
+           f.timeframe !== s.timeframe || f.source !== s.source || f.webhooks !== s.webhooks || canon(f.account_ids) !== canon(s.account_ids || []); } catch(e) { return true; } })();
+  const dests = destLabels(s);
+  const hookTxt = dests.length ? dests.map(d => `<b>${esc(d)}</b>`).join(', ') : '<b>no trading account or webhook</b>';
   let dlg;
   if (want === 'live' && cur === 'stopped') dlg = {kind:'play', title:`Start "${s.name}"?`, okText:'Start', html:
       `<p>It will run on every <b>${esc(s.timeframe)}</b> candle close for <b>${esc(s.symbol)}</b> and send orders to ${hookTxt}.</p>` +
-      (hooks.length ? '' : '<p class="warn">⚠ No webhook URL is saved — orders will be recorded but not sent anywhere.</p>') +
+      (dests.length ? '' : '<p class="warn">⚠ No trading account or webhook URL is saved — orders will be recorded but not sent anywhere.</p>') +
       (unsaved ? '<p class="warn">⚠ You have unsaved edits. The <b>saved</b> version will run — press Save first to use your changes.</p>' : '')};
   else if (want === 'live') dlg = {kind:'play', title:`Resume "${s.name}"?`, okText:'Resume', html:
       `<p>New trades will be opened again whenever the strategy signals.</p>` +
@@ -1775,6 +1806,114 @@ async function setStatus(id, want, btn){
   } catch(err) { toast(err.message, 'bad'); if (btn) btn.disabled = false; }
 }
 
+// ---------- trading accounts ----------
+let ACCTS = [], FORM_ACCTS = [];
+const accName = id => (ACCTS.find(a => a.id === id) || {}).name || `account #${id} (deleted)`;
+const readAccounts = () => FORM_ACCTS.filter(id => ACCTS.some(a => a.id === id) || !ACCTS.length);
+const maskUrl = u => { try { const x = new URL(u), seg = x.pathname.split('/').filter(Boolean), last = seg.pop() || '';
+  return x.host + '/' + (seg.length ? '…/' : '') + (last.length > 10 ? last.slice(0, 4) + '…' + last.slice(-4) : last); } catch(e) { return u; } };
+// where a strategy (saved or the form) sends orders, in words: account names, then its own URLs
+function destLabels(s){
+  return [...(s.account_ids || []).filter(id => ACCTS.some(a => a.id === id)).map(id => { const a = ACCTS.find(x => x.id === id); return a.name + (a.account_id ? ` (${a.account_id})` : ''); }),
+          ...hookList(s).map(shortUrl)];
+}
+async function loadAccounts(){ try { ACCTS = await api('accounts'); } catch(e) { ACCTS = []; } renderAccChips(); accSideSummary(); }
+function accSideSummary(){
+  const el = $('#sideAcctsSub'); if (!el) return;
+  el.textContent = !ACCTS.length ? 'Where orders are sent' : `${ACCTS.length} account${ACCTS.length === 1 ? '' : 's'} · ${ACCTS.map(a => a.name).join(', ')}`;
+  $('#sideAccts').title = 'Trading accounts\n' + (ACCTS.map(a => `${a.name}${a.broker ? ' — ' + a.broker : ''}: ${a.used_by.length ? a.used_by.join(', ') : 'not used'}`).join('\n') || 'none yet');
+}
+function renderAccChips(){
+  const el = $('#accChips'); if (!el) return;
+  el.innerHTML = ACCTS.map(a => `<label class="acc-chip${FORM_ACCTS.includes(a.id) ? ' on' : ''}" title="${esc(maskUrl(parseHooks(a.webhooks)[0] || ''))}">
+      <input type="checkbox" data-acc="${a.id}"${FORM_ACCTS.includes(a.id) ? ' checked' : ''}><span class="ck"></span>
+      <span><b>${esc(a.name)}</b>${a.broker || a.account_id ? `<small>${esc([a.broker, a.account_id].filter(Boolean).join(' · '))}</small>` : ''}</span></label>`).join('')
+    + `<button type="button" class="acc-add" id="accAddChip">+ Add account</button>`;
+  accSummary();
+}
+const parseHooks = t => String(t || '').split(/[\n,]+/).map(x => x.trim()).filter(x => /^https?:\/\//.test(x));
+function accSummary(){
+  const el = $('#accSum'); if (!el) return;
+  let f; try { f = {webhooks: $('#f_webhooks').value, account_ids: readAccounts()}; } catch(e) { return; }
+  const d = destLabels(f);
+  el.innerHTML = d.length ? `Orders go to ${d.map(x => `<b>${esc(x)}</b>`).join(' + ')}.` : '<span class="warn0">No trading account chosen and no webhook URL: orders are recorded but not sent.</span>';
+}
+$('#accChips').addEventListener('change', e => {
+  const c = e.target.closest('[data-acc]'); if (!c) return;
+  const id = +c.dataset.acc;
+  FORM_ACCTS = c.checked ? [...FORM_ACCTS.filter(x => x !== id), id] : FORM_ACCTS.filter(x => x !== id);
+  c.closest('.acc-chip').classList.toggle('on', c.checked); accSummary();
+});
+$('#accChips').addEventListener('click', e => { if (e.target.closest('#accAddChip')) accountsDialog({add: true}); });
+$('#f_webhooks').addEventListener('input', accSummary);
+
+function accountsDialog(opt = {}){
+  const bg = $('#modalBg');
+  let edit = opt.add ? 'new' : null, err = '';
+  const form = a => `<div class="acc-form" data-form="${a ? a.id : 'new'}">
+      <div class="acc-fg">
+        <label>Name<input data-f="name" value="${esc(a?.name || '')}" placeholder="e.g. iQuants main"></label>
+        <label>Broker / platform <small>(optional)</small><input data-f="broker" value="${esc(a?.broker || '')}" placeholder="e.g. I-QUANTS · Tiger"></label>
+        <label>Account ID <small>(optional, sent as <code>account</code>)</small><input data-f="account_id" value="${esc(a?.account_id || '')}" placeholder="e.g. U1234567"></label>
+      </div>
+      <label>Webhook URL(s) of this account — one per line<textarea data-f="webhooks" rows="2" spellcheck="false" placeholder="https://api.iquantslab.com/…/Webhook/Signal/…">${esc(a?.webhooks || '')}</textarea></label>
+      <label>Extra headers (JSON, optional)<input data-f="headers" spellcheck="false" value="${esc(a && Object.keys(a.headers || {}).length ? JSON.stringify(a.headers) : '')}" placeholder='{"X-Webhook-Secret": "…"}'></label>
+      <div class="acc-fb"><button type="button" class="btn sm" data-cancel>Cancel</button><button type="button" class="btn sm primary" data-save>${a ? 'Save account' : 'Add account'}</button></div>
+    </div>`;
+  const draw = () => {
+    bg.innerHTML = `<div class="modal wide accd" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+      <div class="mh"><span class="ic sv acc">${$('#sideAccts .sl-ic').innerHTML}</span><span id="mTitle">Trading accounts</span></div>
+      <div class="mb">
+        <p class="muted">An account is where a strategy's orders are sent: its webhook URL (for example one I-QUANTS account). Choose accounts on each strategy under <b>Trading account</b>.</p>
+        <div class="acc-list">${ACCTS.map(a => edit === a.id ? form(a) : `<div class="acc-row">
+            <div class="acc-i"><b>${esc(a.name)}</b>${a.broker ? ` <span class="muted">${esc(a.broker)}</span>` : ''}${a.account_id ? ` <code>${esc(a.account_id)}</code>` : ''}
+              <small>${parseHooks(a.webhooks).map(maskUrl).map(esc).join(', ')} · ${a.used_by.length ? 'used by ' + a.used_by.map(esc).join(', ') : 'not used yet'}</small></div>
+            <button type="button" class="btn sm" data-edit="${a.id}">Edit</button>
+            <button type="button" class="btn sm danger-ghost" data-del="${a.id}">Delete</button></div>`).join('') || (edit === 'new' ? '' : '<p>No accounts yet.</p>')}</div>
+        ${edit === 'new' ? form(null) : `<button type="button" class="btn sm" data-new>+ Add account</button>`}
+        ${err ? `<p class="warn">${esc(err)}</p>` : ''}
+      </div>
+      <div class="mf"><button class="btn" data-r="0">Done</button></div></div>`;
+    bg.hidden = false;
+    bg.querySelector('[data-f="name"]')?.focus();
+  };
+  const done = () => { bg.hidden = true; bg.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') done(); };
+  document.addEventListener('keydown', onKey);
+  bg.onclick = async e => {
+    if (e.target === bg || e.target.closest('[data-r]')) return done();
+    const t = e.target;
+    if (t.closest('[data-new]')) { edit = 'new'; err = ''; return draw(); }
+    if (t.closest('[data-edit]')) { edit = +t.closest('[data-edit]').dataset.edit; err = ''; return draw(); }
+    if (t.closest('[data-cancel]')) { edit = null; err = ''; return draw(); }
+    const del = t.closest('[data-del]');
+    if (del) {
+      const a = ACCTS.find(x => x.id === +del.dataset.del);
+      if (a.used_by.length) { err = `${a.name} is used by ${a.used_by.join(', ')}. Choose another account on ${a.used_by.length === 1 ? 'it' : 'them'} first.`; return draw(); }
+      if (!confirm(`Delete the trading account "${a.name}"?`)) return;
+      try { await api('accounts/' + a.id, 'DELETE'); FORM_ACCTS = FORM_ACCTS.filter(x => x !== a.id); await loadAccounts(); toast(`Deleted ${a.name}`, 'good'); err = ''; }
+      catch(x) { err = x.message; }
+      return draw();
+    }
+    const sv = t.closest('[data-save]');
+    if (sv) {
+      const f = sv.closest('[data-form]'), g = k => f.querySelector(`[data-f="${k}"]`).value.trim();
+      let headers = {};
+      try { headers = g('headers') ? JSON.parse(g('headers')) : {}; } catch(x) { err = 'Headers is not valid JSON'; return draw(); }
+      const body = {name: g('name'), broker: g('broker'), account_id: g('account_id'), webhooks: g('webhooks'), headers};
+      try {
+        const id = f.dataset.form, a = await api(id === 'new' ? 'accounts' : 'accounts/' + id, id === 'new' ? 'POST' : 'PUT', body);
+        await loadAccounts();
+        if (id === 'new' && opt.add) { FORM_ACCTS = [...FORM_ACCTS, a.id]; renderAccChips(); toast(`Added ${a.name} — chosen for this strategy; Save to keep it`, 'good'); }
+        else toast(`${id === 'new' ? 'Added' : 'Saved'} ${a.name}`, 'good');
+        edit = null; err = '';
+      } catch(x) { err = x.message; }
+      return draw();
+    }
+  };
+  draw();
+}
+
 // ---------- list ----------
 function sideSummary(){
   $('#stratN').textContent = LIST.length || '';
@@ -1786,6 +1925,7 @@ function sideSummary(){
 }
 async function loadList(){
   LIST = await api('strategies');
+  loadAccounts();
   sideSummary();
   const el = $('#slist');
   if (!LIST.length) { el.innerHTML = '<div class="empty">Nothing saved yet.</div>'; renderStatus(); return; }
@@ -1808,7 +1948,7 @@ function select(id){
 }
 function newDraft(ex){
   CUR = null; BCFG = null; lastGenerated = ''; renderBuilder();
-  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:'', fees:{}, capital:null} :
+  fillForm(ex ? {...ex, lookback:300, enabled:false, webhooks:'', headers:{}, payload_template:'', fees:{}, capital:null, account_ids:[]} :
     {name:'', source:'binance_spot', symbol:'BTCUSDT', timeframe:'5m', params:{qty:1},
      code:'def on_bar(df, ctx):\n    # return "buy", "sell", a dict, a list of dicts, or None\n    return None\n'});
   loadList(); loadHistory();
@@ -1838,13 +1978,13 @@ async function save(){
 
 // ---------- versions: compare, undo, history ----------
 const VER_KEYS = [['name', 'Name'], ['source', 'Data source'], ['symbol', 'Symbol'], ['timeframe', 'Timeframe'], ['lookback', 'Lookback bars'],
-  ['capital', 'Initial capital'], ['fees', 'Fees'], ['params', 'Params'], ['webhooks', 'Webhooks'], ['headers', 'Headers'],
+  ['capital', 'Initial capital'], ['fees', 'Fees'], ['params', 'Params'], ['account_ids', 'Trading account'], ['webhooks', 'Webhooks'], ['headers', 'Headers'],
   ['payload_template', 'Payload template'], ['code', 'Code']];
 const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k2 => [k2, x[k2]])) : x);
 function verOf(s){
   return {name:String(s.name || 'Untitled').trim(), source:s.source, symbol:String(s.symbol || '').trim(), timeframe:s.timeframe,
           lookback:+s.lookback || 300, capital:+s.capital > 0 ? +s.capital : null, fees:Object.fromEntries(Object.entries(s.fees || {}).filter(([, v]) => +v).map(([k, v]) => [k, +v])),
-          params:s.params || {}, webhooks:String(s.webhooks || ''), headers:s.headers || {}, payload_template:String(s.payload_template || ''), code:String(s.code || '')};
+          params:s.params || {}, account_ids:'account_ids' in s ? [...(s.account_ids || [])] : undefined, webhooks:String(s.webhooks || ''), headers:s.headers || {}, payload_template:String(s.payload_template || ''), code:String(s.code || '')};
 }
 // line diff (LCS after trimming the common start and end); returns [{t:' '|'-'|'+', a, b, line}]
 function lineDiff(aText, bText){
@@ -1896,9 +2036,16 @@ function diffVersions(a, b){
   const out = [];
   for (const [k, label] of VER_KEYS) {
     if (canon(a[k]) === canon(b[k])) continue;
+    if (k === 'account_ids' && (a[k] === undefined || b[k] === undefined)) continue;   // a version from before accounts
     let html, sum = '';
     if (k === 'code') { const d = codeDiffHtml(a.code, b.code); html = d.html; sum = `<span class="dadd">+${d.add}</span> <span class="ddel">−${d.del}</span> lines`; }
     else if (k === 'params' || k === 'headers' || k === 'fees') html = objDiff(a[k], b[k]);
+    else if (k === 'account_ids') {
+      const A = a[k] || [], B = b[k] || [];
+      html = B.filter(i => !A.includes(i)).map(i => `<div class="dkv"><span class="dadd">added</span> ${esc(accName(i))}</div>`).join('')
+           + A.filter(i => !B.includes(i)).map(i => `<div class="dkv"><span class="ddel">removed</span> ${esc(accName(i))}</div>`).join('')
+           || '<div class="dkv">Order changed</div>';
+    }
     else if (k === 'webhooks') {
       const A = hookList(a), B = hookList(b);
       html = B.filter(u => !A.includes(u)).map(u => `<div class="dkv"><span class="dadd">added</span> ${esc(shortUrl(u))}</div>`).join('')
@@ -1934,7 +2081,7 @@ const HT_ACTIONS = ['buy', 'sell', 'close', 'open', 'long', 'short'];
 function hookTestDialog(from){
   let form;
   try { form = {...readForm(), id: CUR}; } catch(e) { toast(e.message, 'bad'); return; }
-  const urls = hookList(form), sig0 = from ? {...from} : {};
+  const urls = hookList(form), dests = destLabels(form), sig0 = from ? {...from} : {};
   delete sig0.payload; delete sig0.deliveries;
   const act = String(sig0.action || 'buy').toLowerCase(), acts = HT_ACTIONS.includes(act) ? HT_ACTIONS : [act, ...HT_ACTIONS];
   const bg = $('#modalBg');
@@ -1950,12 +2097,12 @@ function hookTestDialog(from){
       <label class="htc">Comment<input id="ht_comment" value="${esc(sig0.comment || 'TEST signal from Quant Hub — ignore')}"></label>
       <div class="htl">Payload <span class="muted" id="ht_state"></span></div>
       <pre id="ht_body" class="htb">…</pre>
-      <p>Goes to ${urls.length ? urls.map(u => `<b>${esc(shortUrl(u))}</b>`).join(', ') : '<span class="warn">no webhook URL — add one under Webhook first</span>'}.
+      <p>Goes to ${dests.length ? dests.map(u => `<b>${esc(u)}</b>`).join(', ') : '<span class="warn">nowhere — choose a trading account or add a webhook URL first</span>'}.
         Uses the form as it is now (saved or not). Nothing is stored and the strategy's position doesn't change; the signal carries <code>"test": true</code> where your template includes it.</p>
       <p class="warn">If the receiver trades on what it gets, this can place a real order.</p>
       <div id="ht_res"></div>
     </div>
-    <div class="mf"><button class="btn" data-r="0">Close</button><button class="btn primary" data-r="1"${urls.length ? '' : ' disabled'}>Send test</button></div></div>`;
+    <div class="mf"><button class="btn" data-r="0">Close</button><button class="btn primary" data-r="1"${dests.length ? '' : ' disabled'}>Send test</button></div></div>`;
   bg.hidden = false;
   const read = () => ({...sig0, action: $('#ht_action').value, symbol: $('#ht_symbol').value.trim(),
     qty: $('#ht_qty').value.trim(), price: $('#ht_price').value.trim() || 0, comment: $('#ht_comment').value});
@@ -1983,7 +2130,7 @@ function hookTestDialog(from){
       try {
         const sig = read(), r = await api('webhook-test', 'POST', {...form, signal: sig});
         const bad = r.deliveries.filter(d => !d.ok);
-        $('#ht_res').innerHTML = `<div class="htr">${r.deliveries.map(d => `<div><span class="chip ${d.ok ? 'ok' : 'bad'}">${esc(d.status ?? 'ERR')}</span> ${esc(shortUrl(d.url))}${d.response ? ` <span class="muted">${esc(d.response.slice(0, 160))}</span>` : ''}</div>`).join('')}</div>`;
+        $('#ht_res').innerHTML = `<div class="htr">${r.deliveries.map(d => `<div><span class="chip ${d.ok ? 'ok' : 'bad'}">${esc(d.status ?? 'ERR')}</span> ${d.account ? `<b>${esc(d.account)}</b> · ${esc(maskUrl(d.url))}` : esc(shortUrl(d.url))}${d.response ? ` <span class="muted">${esc(d.response.slice(0, 160))}</span>` : ''}</div>`).join('')}</div>`;
         toast(bad.length ? `Test failed on ${bad.length} of ${r.deliveries.length} URL(s)` : `Test delivered (${r.deliveries.map(d => d.status).join(', ')})`, bad.length ? 'bad' : 'good');
         $('#sigList').insertAdjacentHTML('afterbegin', sigCard({...sig, qty: sig.qty, test: true, payload: r.payload, deliveries: r.deliveries}));
         sent = true;
@@ -3030,6 +3177,8 @@ $('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
 $('#f_sl_on').addEventListener('change', () => writeTpslOn('sl'));
 $('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint);
 $('#sideFees').onclick = () => feeDialog();
+$('#sideAccts').onclick = () => accountsDialog();
+$('#accManage').onclick = () => accountsDialog();
 function setStrats(open){
   $('#slist').hidden = !open; const b = $('#stratTg');
   b.setAttribute('aria-expanded', open); b.title = open ? 'Collapse strategies' : 'Expand strategies';

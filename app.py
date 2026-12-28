@@ -98,6 +98,10 @@ CREATE TABLE IF NOT EXISTS strategy_versions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, strategy_id INTEGER, saved_at TEXT, note TEXT, data TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_versions_strategy ON strategy_versions(strategy_id, id);
+CREATE TABLE IF NOT EXISTS accounts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, broker TEXT DEFAULT '', webhooks TEXT DEFAULT '',
+  account_id TEXT DEFAULT '', headers TEXT DEFAULT '{}', created_at TEXT, updated_at TEXT
+);
 """
 
 
@@ -118,7 +122,7 @@ def db_exec(sql, args=(), one=False):
 
 
 MIGRATIONS = {
-    "strategies": [("avg_price", "REAL"), ("fees", "TEXT"), ("capital", "REAL")],
+    "strategies": [("avg_price", "REAL"), ("fees", "TEXT"), ("capital", "REAL"), ("account_ids", "TEXT")],
     "signals": [("kind", "TEXT"), ("status", "TEXT"), ("reason", "TEXT"), ("position_before", "REAL"),
                 ("position_after", "REAL"), ("pnl", "REAL"), ("order_type", "TEXT"), ("legs", "TEXT"),
                 ("origin", "TEXT"), ("asset", "TEXT"), ("fee", "REAL"), ("reset_at", "TEXT")],
@@ -146,6 +150,7 @@ def row_out(r: dict) -> dict:
             r[k] = json.loads(r.get(k) or "{}")
         except ValueError:
             r[k] = {}
+    r["account_ids"] = clean_account_ids(r.get("account_ids"), check=False)
     r["status"] = STATUS.get(int(r.get("enabled") or 0), "stopped")
     r["enabled"] = bool(r.get("enabled"))
     r["running"] = r["id"] in RUNNING
@@ -251,6 +256,28 @@ def clean_capital(v):
     return v or None
 
 
+def clean_account_ids(v, check=True) -> list[int]:
+    """The trading accounts a strategy sends to: a list of account ids (stored as JSON text)."""
+    if isinstance(v, str):
+        try:
+            v = json.loads(v or "[]")
+        except ValueError:
+            v = []
+    if v is None:
+        v = []
+    if not isinstance(v, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in v):
+        if check:
+            raise ApiError(400, "account_ids must be a list of account ids")
+        return []
+    v = list(dict.fromkeys(v))
+    if check and v:
+        have = {r["id"] for r in db_exec("SELECT id FROM accounts")}
+        missing = [i for i in v if i not in have]
+        if missing:
+            raise ApiError(400, f"Unknown trading account {missing[0]}")
+    return v
+
+
 def clean_strategy(b: dict) -> dict:
     if not isinstance(b, dict):
         raise ApiError(400, "JSON object expected")
@@ -268,6 +295,7 @@ def clean_strategy(b: dict) -> dict:
         "enabled": bool(b.get("enabled")),
         "fees": clean_fees(b.get("fees")),
         "capital": clean_capital(b.get("capital")),
+        "account_ids": clean_account_ids(b.get("account_ids")),
     }
     s["code"] = check_code(s["code"])
     if s["source"] not in SOURCES:
@@ -323,6 +351,57 @@ def parse_urls(text: str, strict=True) -> list[str]:
     return [u for u in urls if re.match(r"^https?://", u)] if strict else urls
 
 
+def account_out(r: dict) -> dict:
+    r = dict(r)
+    try:
+        r["headers"] = json.loads(r.get("headers") or "{}")
+    except ValueError:
+        r["headers"] = {}
+    return r
+
+
+def targets(s: dict) -> list[dict]:
+    """Where a strategy's orders go: the webhook URL(s) of each trading account it is set to, then its own URL(s).
+    An account's headers are added to the strategy's for its URLs."""
+    accs = {a["id"]: account_out(a) for a in db_exec("SELECT * FROM accounts")}
+    out = []
+    for aid in s.get("account_ids") or []:
+        a = accs.get(aid)
+        for u in parse_urls(a["webhooks"]) if a else []:
+            out.append({"url": u, "headers": {**(s.get("headers") or {}), **a["headers"]}, "account": a})
+    for u in parse_urls(s.get("webhooks") or ""):
+        out.append({"url": u, "headers": s.get("headers") or {}, "account": None})
+    return out
+
+
+def account_vars(v: dict, a: dict | None) -> dict:
+    """Signal fields for one account: {{account}} (its account ID, also in the default body when set),
+    {{account.name}}, {{account.broker}}."""
+    if not a:
+        return v
+    v = {**v, "account.name": a.get("name") or "", "account.broker": a.get("broker") or "",
+         "account.id": a.get("account_id") or ""}
+    if a.get("account_id"):
+        v.setdefault("account", a["account_id"])
+    return v
+
+
+def send(s: dict, tg: list[dict], v: dict) -> list[dict]:
+    """Deliver one signal to every target: each account gets the body with its own account fields."""
+    groups: dict = {}
+    for t in tg:
+        a = t["account"]
+        body = build_body(s, account_vars(v, a))
+        key = (a["id"] if a else None, body, json.dumps(t["headers"], sort_keys=True))
+        groups.setdefault(key, (body, t["headers"], a, []))[3].append(t["url"])
+    out = []
+    for body, hdrs, a, urls in groups.values():
+        for d in deliver(urls, body, hdrs):
+            d["account"] = a["name"] if a else None
+            out.append(d)
+    return out
+
+
 def signal_vars(s: dict, sig: dict, bar_time: str, idx: int) -> dict:
     meta = SOURCES.get(s["source"], {})
     v = {
@@ -363,7 +442,7 @@ def _fmt(v) -> str:
 def build_body(s: dict, v: dict) -> str:
     tpl = (s.get("payload_template") or "").strip()
     if not tpl:
-        return json.dumps({k: val for k, val in v.items() if not k.startswith("param.")}, default=str)
+        return json.dumps({k: val for k, val in v.items() if not k.startswith(("param.", "account."))}, default=str)
     def sub(m):
         val = v.get(m.group(1))
         in_quotes = m.start() > 0 and tpl[m.start() - 1] == '"'
@@ -484,12 +563,13 @@ def record_order(s, sig, bar_time, idx, origin, pos_before, avg, urls, blocked=F
     pos_after = pos_before if blocked else float(sig.get("position_after", pos_before) or 0)
     hypo_after = apply_position(pos_before, sig) if blocked else pos_after
     kind = classify(sig, pos_before, hypo_after)
-    body = build_body(s, signal_vars(s, sig, bar_time, idx))
+    v = signal_vars(s, sig, bar_time, idx)
+    body = build_body(s, account_vars(v, urls[0]["account"] if urls else None))   # the stored payload: first target's
     if blocked:
         dl, status = [], "skipped"
         new_avg, pnl, fee = avg, None, None
     else:
-        dl = deliver(urls, body, s["headers"]) if urls else []
+        dl = send(s, urls, v) if urls else []
         status = "sent" if dl and all(d["ok"] for d in dl) else ("no_webhook" if not urls else "failed")
         fee = order_fee(s.get("fees") or {}, sig)
         entry_fee = None
@@ -513,7 +593,7 @@ def record_order(s, sig, bar_time, idx, origin, pos_before, avg, urls, blocked=F
         ("" if blocked else " -> " + (", ".join(str(d["status"]) for d in dl) or "no webhook")))
     fail = None
     if status in ("failed", "no_webhook"):
-        fail = "No webhook URL configured" if status == "no_webhook" else \
+        fail = "No webhook URL or trading account set" if status == "no_webhook" else \
             " | ".join(f'{d["url"]}: {d["status"]} {d["response"][:120]}' for d in dl if not d["ok"])
     return pos_after, new_avg, {"signal": sig, "payload": body, "deliveries": dl, "status": status,
                                 "kind": kind, "pnl": pnl, "fail": fail}
@@ -550,7 +630,7 @@ def process_live(sid: int, origin: str = "auto") -> dict:
         if res.get("skipped"):
             db_exec("UPDATE strategies SET last_run=? WHERE id=?", (ts, sid))
             return res
-        bar_time, urls, sent, failures = res["bar_time"], parse_urls(s["webhooks"]), [], []
+        bar_time, urls, sent, failures = res["bar_time"], targets(s), [], []
         pos, avg = float(s.get("position") or 0), s.get("avg_price")
         for i, sig in enumerate(res.get("signals") or []):
             pos, avg, rec = record_order(s, sig, bar_time, i, origin, pos, avg, urls)
@@ -614,7 +694,7 @@ def stop_and_close(sid: int, origin: str = "stop") -> dict:
         sigs, note = (res.get("signals") or [], res.get("data_error")) if res.get("ok") else (fallback_close(s), res.get("error"))
         if res.get("ok") and not sigs:
             sigs = fallback_close(s)
-        urls, pos, avg, out, failures = parse_urls(s["webhooks"]), float(s.get("position") or 0), s.get("avg_price"), [], []
+        urls, pos, avg, out, failures = targets(s), float(s.get("position") or 0), s.get("avg_price"), [], []
         stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")   # unique signal_id per stop
         for i, sig in enumerate(sigs):
             sig.setdefault("position_after", 0.0)
@@ -735,16 +815,16 @@ def api_create(_h, b, _q):
     s = clean_strategy(b)
     ts = now_iso()
     sid = db_exec("INSERT INTO strategies(name,code,source,symbol,timeframe,lookback,params,webhooks,headers,"
-                  "payload_template,enabled,fees,capital,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  "payload_template,enabled,fees,capital,account_ids,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"],
                    json.dumps(s["params"]), s["webhooks"], json.dumps(s["headers"]), s["payload_template"],
-                   int(s["enabled"]), json.dumps(s["fees"]), s["capital"], ts, ts))
+                   int(s["enabled"]), json.dumps(s["fees"]), s["capital"], json.dumps(s["account_ids"]), ts, ts))
     return get_strategy(sid)
 
 
 # The settings a save can change. Each save keeps the previous ones, so it can be compared and restored.
 VERSION_KEYS = ("name", "code", "source", "symbol", "timeframe", "lookback", "params", "webhooks", "headers",
-                "payload_template", "fees", "capital")
+                "payload_template", "fees", "capital", "account_ids")
 KEEP_VERSIONS = 30
 
 
@@ -752,6 +832,7 @@ def version_of(s: dict) -> dict:
     v = {k: s.get(k) for k in VERSION_KEYS}
     v["capital"] = float(v["capital"]) if v.get("capital") else None
     v["lookback"] = int(v["lookback"] or 300)
+    v["account_ids"] = list(v.get("account_ids") or [])
     return v
 
 
@@ -761,6 +842,8 @@ def api_update(_h, b, _q, sid, note="before save"):
         raise ApiError(404, "Strategy not found")
     s = clean_strategy(b)
     s["capital"] = s["capital"] if "capital" in b else old.get("capital")   # a client that doesn't send it keeps it
+    if "account_ids" not in b:      # an older version (restore) or client without accounts keeps them
+        s["account_ids"] = old.get("account_ids") or []
     # changing the market means old state / bar pointer no longer apply; refuse it (before saving) while a position is open
     market_changed = any(old[k] != s[k] for k in ("source", "symbol", "timeframe"))
     if market_changed and has_open_position(old):
@@ -773,10 +856,10 @@ def api_update(_h, b, _q, sid, note="before save"):
     db_exec("DELETE FROM strategy_versions WHERE strategy_id=? AND id NOT IN "
             "(SELECT id FROM strategy_versions WHERE strategy_id=? ORDER BY id DESC LIMIT ?)", (sid, sid, KEEP_VERSIONS))
     db_exec("UPDATE strategies SET name=?,code=?,source=?,symbol=?,timeframe=?,lookback=?,params=?,webhooks=?,"
-            "headers=?,payload_template=?,fees=?,capital=?,updated_at=? WHERE id=?",
+            "headers=?,payload_template=?,fees=?,capital=?,account_ids=?,updated_at=? WHERE id=?",
             (s["name"], s["code"], s["source"], s["symbol"], s["timeframe"], s["lookback"], json.dumps(s["params"]),
              s["webhooks"], json.dumps(s["headers"]), s["payload_template"], json.dumps(s["fees"]), s["capital"],
-             now_iso(), sid))
+             json.dumps(s["account_ids"]), now_iso(), sid))
     if market_changed:
         db_exec("UPDATE strategies SET state='{}', position=0, avg_price=NULL, last_bar_time=NULL WHERE id=?", (sid,))
     return get_strategy(sid)
@@ -891,9 +974,10 @@ def api_webhook_test(_h, b, _q):
     send: action, qty, price, …, e.g. one from a test run) and "dry": true to only build the payload. Nothing is
     stored, the strategy's position is not changed and the signal is marked "test": true."""
     s = clean_strategy(b)
-    urls = parse_urls(s["webhooks"])
+    tg = targets(s)
+    urls = [t["url"] for t in tg]
     if not urls and not b.get("dry"):
-        raise ApiError(400, "Add at least one webhook URL first")
+        raise ApiError(400, "Choose a trading account or add a webhook URL first")
     if isinstance(b.get("id"), int) and db_exec("SELECT id FROM strategies WHERE id=?", (b["id"],), one=True):
         s["id"] = b["id"]
     given = b.get("signal") if isinstance(b.get("signal"), dict) else {}
@@ -913,11 +997,13 @@ def api_webhook_test(_h, b, _q):
     sig["comment"] = str(sig.get("comment") or TEST_COMMENT)[:200]
     sig["test"] = True
     bar_time = sig.pop("bar_time", None) or now_iso()
-    body = build_body(s, signal_vars(s, sig, bar_time, 0))
+    v = signal_vars(s, sig, bar_time, 0)
+    body = build_body(s, account_vars(v, tg[0]["account"] if tg else None))
+    accounts = [t["account"]["name"] if t["account"] else None for t in tg]
     if b.get("dry"):
-        return {"payload": body, "urls": urls, "deliveries": []}
+        return {"payload": body, "urls": urls, "accounts": accounts, "deliveries": []}
     log(f"test webhook ({s['name'] or 'unsaved'}): {action} {sig.get('symbol')} -> {len(urls)} URL(s)")
-    return {"payload": body, "urls": urls, "deliveries": deliver(urls, body, s["headers"])}
+    return {"payload": body, "urls": urls, "accounts": accounts, "deliveries": send(s, tg, v)}
 
 
 _hot_cache: dict[str, tuple[float, dict]] = {}
@@ -1033,6 +1119,70 @@ def api_signals_restore(_h, b, _q):
     return {"count": n}
 
 
+# ---- trading accounts: a named place to send orders (a webhook URL, e.g. one I-QUANTS account) ----
+def clean_account(b) -> dict:
+    if not isinstance(b, dict):
+        raise ApiError(400, "JSON object expected")
+    a = {"name": str(b.get("name") or "").strip()[:80], "broker": str(b.get("broker") or "").strip()[:60],
+         "webhooks": str(b.get("webhooks") or "").strip(), "account_id": str(b.get("account_id") or "").strip()[:80],
+         "headers": b.get("headers") or {}}
+    if not a["name"]:
+        raise ApiError(400, "Give the account a name")
+    if not isinstance(a["headers"], dict):
+        raise ApiError(400, "Headers must be a JSON object")
+    urls = parse_urls(a["webhooks"], strict=False)
+    if not urls:
+        raise ApiError(400, "Add the account's webhook URL")
+    for u in urls:
+        if not re.match(r"^https?://", u):
+            raise ApiError(400, f"Webhook URL must start with http:// or https:// — {u}")
+    return a
+
+
+def _account_users() -> dict[int, list[str]]:
+    users: dict[int, list[str]] = {}
+    for r in db_exec("SELECT name, account_ids FROM strategies"):
+        for aid in clean_account_ids(r.get("account_ids"), check=False):
+            users.setdefault(aid, []).append(r["name"])
+    return users
+
+
+def api_accounts(_h, _b, _q):
+    users = _account_users()
+    return [{**account_out(r), "used_by": users.get(r["id"], [])} for r in db_exec("SELECT * FROM accounts ORDER BY id")]
+
+
+def api_account_create(_h, b, _q):
+    a, ts = clean_account(b), now_iso()
+    aid = db_exec("INSERT INTO accounts(name,broker,webhooks,account_id,headers,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                  (a["name"], a["broker"], a["webhooks"], a["account_id"], json.dumps(a["headers"]), ts, ts))
+    log(f"trading account added: {a['name']}")
+    return {**account_out(db_exec("SELECT * FROM accounts WHERE id=?", (aid,), one=True)), "used_by": []}
+
+
+def api_account_update(_h, b, _q, aid):
+    if not db_exec("SELECT id FROM accounts WHERE id=?", (aid,), one=True):
+        raise ApiError(404, "Account not found")
+    a = clean_account(b)
+    db_exec("UPDATE accounts SET name=?,broker=?,webhooks=?,account_id=?,headers=?,updated_at=? WHERE id=?",
+            (a["name"], a["broker"], a["webhooks"], a["account_id"], json.dumps(a["headers"]), now_iso(), aid))
+    log(f"trading account changed: {a['name']}")
+    return {**account_out(db_exec("SELECT * FROM accounts WHERE id=?", (aid,), one=True)),
+            "used_by": _account_users().get(aid, [])}
+
+
+def api_account_delete(_h, _b, _q, aid):
+    r = db_exec("SELECT name FROM accounts WHERE id=?", (aid,), one=True)
+    if not r:
+        raise ApiError(404, "Account not found")
+    users = _account_users().get(aid, [])
+    if users:
+        raise ApiError(409, f"{r['name']} is used by {', '.join(users)}. Choose another account there first.")
+    db_exec("DELETE FROM accounts WHERE id=?", (aid,))
+    log(f"trading account deleted: {r['name']}")
+    return {"ok": True}
+
+
 ROUTES = [
     ("GET", r"/api/meta", api_meta),
     ("GET", r"/api/strategies", api_list),
@@ -1048,6 +1198,10 @@ ROUTES = [
     ("POST", r"/api/test", api_test),
     ("POST", r"/api/webhook-test", api_webhook_test),
     ("POST", r"/api/fees", api_fees),
+    ("GET", r"/api/accounts", api_accounts),
+    ("POST", r"/api/accounts", api_account_create),
+    ("PUT", r"/api/accounts/(\d+)", api_account_update),
+    ("DELETE", r"/api/accounts/(\d+)", api_account_delete),
     ("GET", r"/api/signals", api_signals),
     ("POST", r"/api/signals/reset", api_signals_reset),
     ("POST", r"/api/signals/restore", api_signals_restore),
