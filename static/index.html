@@ -1203,10 +1203,11 @@ function setupEditor(){
     const cm = CodeMirror.fromTextArea(ta, {mode:'python', lineNumbers:true, indentUnit:4, tabSize:4, indentWithTabs:false,
       extraKeys:{Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('    ', 'end'),
                  'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-Enter': () => runTest('test'), 'Cmd-Enter': () => runTest('test')}});
-    editor = {get: () => cm.getValue(), set: v => { cm.setValue(v); cm.clearHistory(); }};
+    editor = {get: () => cm.getValue(), set: v => { cm.setValue(v); cm.clearHistory(); },
+              replaceAt: (a, b, t) => cm.replaceRange(t, cm.posFromIndex(a), cm.posFromIndex(b), '+qty')};
     cm.on('change', (c, ch) => { if (ch.origin === 'paste' && ch.text.length > 3 && /def\s+on_bar\s*\(/.test(ch.text.join('\n'))) setTimeout(() => applyScriptSettings(cm.getValue())); });
   } else {
-    editor = {get: () => ta.value, set: v => { ta.value = v; }};
+    editor = {get: () => ta.value, set: v => { ta.value = v; }, replaceAt: (a, b, t) => { ta.value = ta.value.slice(0, a) + t + ta.value.slice(b); }};
     ta.addEventListener('paste', () => setTimeout(() => applyScriptSettings(ta.value)));
   }
 }
@@ -1324,12 +1325,25 @@ function syncSizeFromParams(){
   else { setSizeMode('qty'); $('#f_osize').value = p.qty ?? ''; }
   sizeHint();
 }
+// keep the code's default "qty": <number> in step with the Order size, so the code shows what is traded.
+// Only a plain number literal is changed, and only when every such literal has the same value.
+// (a "qty": line of its own, as in a defaults dict; inline signal dicts such as {"action": "buy", "qty": 1} are left alone)
+const QTY_LIT = /^([ \t]*)(["'])qty\2([ \t]*:[ \t]*)(\d+(?:\.\d+)?(?:e-?\d+)?)(?=[ \t]*,?[ \t]*(?:#.*)?$)/gm;
+function syncCodeQty(){
+  if (OS_MODE !== 'qty') return false;
+  const q = +(readParamsSafe() || {}).qty; if (!(q > 0)) return false;
+  const code = editor.get(), hits = [...code.matchAll(QTY_LIT)];
+  if (!hits.length || new Set(hits.map(h => +h[4])).size > 1 || +hits[0][4] === q) return false;
+  for (const h of hits.reverse()) { const at = h.index + h[1].length + 5 + h[3].length; editor.replaceAt(at, at + h[4].length, fmtQty(q)); }
+  return true;
+}
 function writeSizeToParams(){
   const p = readParamsSafe(); if (!p) { sizeHint(); return; }
   const raw = $('#f_osize').value.trim(), v = +raw;
   if (OS_MODE === 'amount') { if (raw !== '' && v > 0) p.order_amount = v; else delete p.order_amount; }
   else { delete p.order_amount; if (raw !== '' && v > 0) p.qty = v; else delete p.qty; }
   $('#f_params').value = JSON.stringify(p, null, 2);
+  syncCodeQty();
   sizeHint();
 }
 // fees in plain words: "$3 per order · min $1"
@@ -1592,6 +1606,7 @@ function newDraft(ex){
 // ---------- actions ----------
 // Save asks first and shows what will change. Returns the saved strategy, or null when cancelled.
 async function save(){
+  syncCodeQty();
   const b = readForm();
   const cur = CUR && LIST.find(x => x.id === CUR);
   if (cur) {
