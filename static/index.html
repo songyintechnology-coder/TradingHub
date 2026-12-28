@@ -1325,18 +1325,43 @@ function syncSizeFromParams(){
   else { setSizeMode('qty'); $('#f_osize').value = p.qty ?? ''; }
   sizeHint();
 }
-// keep the code's default "qty": <number> in step with the Order size, so the code shows what is traded.
-// Only a plain number literal is changed, and only when every such literal has the same value.
-// (a "qty": line of its own, as in a defaults dict; inline signal dicts such as {"action": "buy", "qty": 1} are left alone)
-const QTY_LIT = /^([ \t]*)(["'])qty\2([ \t]*:[ \t]*)(\d+(?:\.\d+)?(?:e-?\d+)?)(?=[ \t]*,?[ \t]*(?:#.*)?$)/gm;
-function syncCodeQty(){
-  if (OS_MODE !== 'qty') return false;
-  const q = +(readParamsSafe() || {}).qty; if (!(q > 0)) return false;
-  const code = editor.get(), hits = [...code.matchAll(QTY_LIT)];
-  if (!hits.length || new Set(hits.map(h => +h[4])).size > 1 || +hits[0][4] === q) return false;
-  for (const h of hits.reverse()) { const at = h.index + h[1].length + 5 + h[3].length; editor.replaceAt(at, at + h[4].length, fmtQty(q)); }
-  return true;
+// keep the code's defaults in step with Params, so the code shows what is traded: a line of its own such as
+//     "max_lots": 3,      # comment
+// (as in a defaults dict) gets the Params value. Inline signal dicts such as {"action": "buy", "qty": 1}, computed
+// values, and keys written with different values in different places are left alone.
+const PY_SCALAR = String.raw`-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|True|False|None|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function pyRepr(v, like){
+  if (v === null) return 'None';
+  if (typeof v === 'boolean') return v ? 'True' : 'False';
+  if (typeof v === 'number') return String(+v.toPrecision(12));
+  const j = JSON.stringify(String(v));
+  return like && like[0] === "'" && !String(v).includes("'") ? "'" + j.slice(1, -1).replace(/\\"/g, '"') + "'" : j;
 }
+const pyScalarVal = t => { const v = pyLiteral(t); return v === undefined ? Symbol('x') : v; };
+function syncCodeParams(onlyKeys){
+  const params = readParamsSafe(); if (!params) return [];
+  let code = editor.get(); const changed = [];
+  for (const [k, v] of Object.entries(params)) {
+    if (onlyKeys && !onlyKeys.includes(k)) continue;
+    if (k === 'order_amount' || (k === 'qty' && OS_MODE === 'amount')) continue;
+    if (v !== null && !['number', 'boolean', 'string'].includes(typeof v)) continue;
+    const re = new RegExp(String.raw`^([ \t]*)(["'])${reEsc(k)}\2([ \t]*:[ \t]*)(${PY_SCALAR})([ \t]*,?)([ \t]*)(?=(#.*)?$)`, 'gm');
+    const hits = [...code.matchAll(re)]; if (!hits.length) continue;
+    const vals = hits.map(h => pyScalarVal(h[4]));
+    if (typeof vals[0] === 'symbol' || vals.some(x => x !== vals[0])) continue;   // differing values: leave the code alone
+    if (vals[0] === v || (typeof v === 'number' && vals[0] === v)) continue;
+    for (const h of hits.reverse()) {
+      const at = h.index + h[1].length + 2 + k.length + h[3].length, nv = pyRepr(v, h[4]);
+      // keep a trailing # comment in its column: take spaces from (or give spaces to) the gap before it
+      const gap = h[7] ? ' '.repeat(Math.max(1, h[6].length - (nv.length - h[4].length))) : h[6];
+      editor.replaceAt(at, at + h[4].length + h[5].length + h[6].length, nv + h[5] + gap);
+    }
+    code = editor.get(); changed.push(k);
+  }
+  return changed;
+}
+const syncCodeQty = () => syncCodeParams(['qty']).length > 0;
 function writeSizeToParams(){
   const p = readParamsSafe(); if (!p) { sizeHint(); return; }
   const raw = $('#f_osize').value.trim(), v = +raw;
@@ -1606,7 +1631,7 @@ function newDraft(ex){
 // ---------- actions ----------
 // Save asks first and shows what will change. Returns the saved strategy, or null when cancelled.
 async function save(){
-  syncCodeQty();
+  syncCodeParams();
   const b = readForm();
   const cur = CUR && LIST.find(x => x.id === CUR);
   if (cur) {

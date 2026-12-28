@@ -183,6 +183,24 @@ The Strategy card's **Order size** sets what each order trades, kept in Params:
   or Params `"qty_step"`; never below one step. A strategy that exits with `ctx.params["qty"]` instead of its position may
   then close a slightly different size than it opened, so exit with the position (or the lot's own qty).
 
+### Params and the code stay in step
+
+On **Save**, each Params value is also written into the code's matching default, when the code has it as a plain
+value on a line of its own, as in a defaults dict:
+
+```python
+p = {
+    "qty": 0.005,        # Params {"qty": 0.002, "max_lots": 5} turns these into 0.002 and 5
+    "max_lots": 3,
+}
+p.update(ctx.params or {})
+```
+
+Numbers, `True`/`False`, `None` and strings are updated, and a trailing `# comment` keeps its column. Left alone:
+inline dicts such as `{"action": "buy", "qty": 1}`, computed values, keys written with different values in different
+places, and `qty` while Order size is an Amount. The Save dialog lists the code change and History keeps it. Typing a
+quantity in Order size updates the code's `qty` line straight away.
+
 ## Fees
 
 Each strategy has optional **Fees per trade**, set in **Fee settings** (button on the Strategy card, or the + menu): pick
