@@ -205,6 +205,13 @@ details.help pre{margin-top:10px;max-height:none}
 .btn.hold{background:var(--info);border-color:var(--info);color:#06101a;font-weight:600}
 .modal .mb ul{margin:6px 0;padding-left:18px}.modal .mb li{margin:3px 0;color:var(--text);font-family:var(--mono);font-size:12.5px}
 .ohead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.btn.danger-ghost{color:var(--down)}.btn.danger-ghost:hover{border-color:var(--down)}
+.oundo{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:#fff8d6;border:1px solid #f1dc7a;font-size:13px;color:#4a3f00}
+.oundo span{flex:1}.oundo .af-x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#8a7a2a}
+.linkbtn{border:0;background:none;padding:0;color:var(--info,#2563eb);cursor:pointer;font:inherit;text-decoration:underline}
+.code-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.code-h h2{margin:0}
+.copy-btn{display:inline-flex;align-items:center;gap:6px}.copy-btn svg{width:14px;height:14px}
+.copy-btn.done{color:var(--up);border-color:var(--up)}
 .ohead select{width:auto;padding:4px 8px;font-size:12.5px}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;margin-left:auto}
 .seg button{background:transparent;border:0;padding:5px 10px;font-size:12.5px;color:var(--muted);cursor:pointer}
@@ -678,7 +685,9 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <select id="oKind" aria-label="Filter by type"><option value="">All types</option><option value="entry">Entries</option><option value="exit">Exits</option><option value="reverse">Reversals</option></select>
       <button class="btn sm" id="oCsv">Export CSV</button>
       <button class="btn sm" id="histBtn">Refresh</button>
+      <button class="btn sm danger-ghost" id="oReset" title="Clear the order records shown here (can be undone)">Reset…</button>
     </div>
+    <div class="oundo" id="oUndo" hidden></div>
     <div class="stats" id="oStats"></div>
     <div class="tbl-wrap"><table>
       <thead id="histHead"></thead>
@@ -746,7 +755,10 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
   </section>
 
   <section class="card">
-    <h2>Python code</h2>
+    <div class="code-h"><h2>Python code</h2>
+      <button class="btn sm copy-btn" id="copyCode" type="button" title="Copy the code to the clipboard">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span>Copy</span></button></div>
     <div class="editor-wrap"><textarea id="codeFallback" spellcheck="false"></textarea></div>
     <div class="autofill" id="autoFill" hidden></div>
     <div class="hint">Pasting a whole script fills Name, Data source, Symbol, Timeframe, Params… from it. Put them in its first comment lines, e.g.
@@ -2242,6 +2254,45 @@ function renderOrders(){
     d.hidden ? OPEN_DET.delete(tr.dataset.id) : OPEN_DET.add(tr.dataset.id);
   });
 }
+// ---- reset order records (hidden, not deleted: Undo brings them back) ----
+let LAST_RESET = null;
+async function resetOrders(){
+  const all = OSCOPE === 'all', s = LIST.find(x => x.id === CUR);
+  if (!all && !s) { toast('Choose a strategy first'); return; }
+  const scope = all ? {all: true} : {strategy_id: CUR};
+  const {count} = await api('signals/reset', 'POST', {...scope, dry: true});
+  if (!count) { toast('There are no order records to reset'); return; }
+  const name = all ? 'all strategies' : `"${s.name}"`;
+  const ok = await confirmDialog({kind: 'stop', title: `Reset order records of ${name}?`, okText: `Reset ${count} record${count === 1 ? '' : 's'}`, html:
+    `<p><b>${count}</b> order record${count === 1 ? '' : 's'}${all ? ' of every strategy' : ''} will be cleared, with the totals worked out from them (P&amp;L, win rate, fees). Order records then start again from the next order.</p>
+     <p>Strategies, open positions and live trading carry on as they are, and no webhook is called. You can undo right after.</p>
+     <p><button type="button" class="linkbtn" data-csv>Export CSV first</button></p>`});
+  if (!ok) return;
+  const r = await api('signals/reset', 'POST', scope);
+  LAST_RESET = {...scope, reset_at: r.reset_at, count: r.count, name};
+  showResetUndo(); await loadHistory();
+  toast(`Reset ${r.count} order record${r.count === 1 ? '' : 's'}`, 'good');
+}
+function showResetUndo(){
+  const el = $('#oUndo');
+  if (!LAST_RESET) { el.hidden = true; return; }
+  el.innerHTML = `<span>Cleared ${LAST_RESET.count} order record${LAST_RESET.count === 1 ? '' : 's'} of ${esc(LAST_RESET.name)}.</span>
+    <button class="btn sm" type="button" data-undo>Undo</button><button class="af-x" type="button" data-x aria-label="Dismiss">×</button>`;
+  el.hidden = false;
+}
+$('#oUndo') && ($('#oUndo').onclick = async e => {
+  if (e.target.closest('[data-x]')) { LAST_RESET = null; showResetUndo(); return; }
+  const b = e.target.closest('[data-undo]'); if (!b || !LAST_RESET) return;
+  await busy(b, async () => {
+    const {reset_at, all, strategy_id} = LAST_RESET;
+    const r = await api('signals/restore', 'POST', all ? {all: true, reset_at} : {strategy_id, reset_at});
+    LAST_RESET = null; showResetUndo(); await loadHistory();
+    toast(`Brought back ${r.count} order record${r.count === 1 ? '' : 's'}`, 'good');
+  });
+});
+// the confirmation's "Export CSV first" link exports without closing it
+document.addEventListener('click', e => { if (e.target.closest('#modalBg [data-csv]')) { e.stopPropagation(); exportOrdersCsv(); } }, true);
+
 function exportOrdersCsv(){
   const rows = filteredOrders();
   if (!rows.length) { toast('No orders to export'); return; }
@@ -2859,6 +2910,16 @@ $('#oScope').onclick = e => { const b = e.target.closest('[data-scope]'); if (!b
   OSCOPE = b.dataset.scope; $('#oScope').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadHistory().catch(err => toast(err.message, 'bad')); };
 $('#oStatus').onchange = renderOrders; $('#oKind').onchange = renderOrders;
 $('#oCsv').onclick = exportOrdersCsv;
+$('#oReset').onclick = () => resetOrders().catch(err => toast(err.message, 'bad'));
+$('#copyCode').onclick = async () => {
+  const code = editor.get(), b = $('#copyCode'), label = b.querySelector('span');
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(code);
+    else { const t = document.createElement('textarea'); t.value = code; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    b.classList.add('done'); label.textContent = 'Copied'; toast(`Copied ${code.split('\n').length} lines`, 'good');
+  } catch(err) { toast('Could not copy: ' + err.message, 'bad'); }
+  clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); label.textContent = 'Copy'; }, 1800);
+};
 const setHdrH = () => document.documentElement.style.setProperty('--hdr-h', document.querySelector('header').offsetHeight + 'px');
 setHdrH(); addEventListener('resize', setHdrH);
 tickClock(); setInterval(tickClock, 1000);

@@ -121,7 +121,7 @@ MIGRATIONS = {
     "strategies": [("avg_price", "REAL"), ("fees", "TEXT"), ("capital", "REAL")],
     "signals": [("kind", "TEXT"), ("status", "TEXT"), ("reason", "TEXT"), ("position_before", "REAL"),
                 ("position_after", "REAL"), ("pnl", "REAL"), ("order_type", "TEXT"), ("legs", "TEXT"),
-                ("origin", "TEXT"), ("asset", "TEXT"), ("fee", "REAL")],
+                ("origin", "TEXT"), ("asset", "TEXT"), ("fee", "REAL"), ("reset_at", "TEXT")],
 }
 
 
@@ -985,13 +985,52 @@ def api_signals(_h, _b, q):
     limit = max(1, min(int((q.get("limit") or ["100"])[0]), 1000))
     sid = (q.get("strategy_id") or [None])[0]
     if sid:
-        rows = db_exec("SELECT * FROM signals WHERE strategy_id=? ORDER BY id DESC LIMIT ?", (int(sid), limit))
+        rows = db_exec("SELECT * FROM signals WHERE strategy_id=? AND reset_at IS NULL ORDER BY id DESC LIMIT ?",
+                       (int(sid), limit))
     else:
-        rows = db_exec("SELECT * FROM signals ORDER BY id DESC LIMIT ?", (limit,))
+        rows = db_exec("SELECT * FROM signals WHERE reset_at IS NULL ORDER BY id DESC LIMIT ?", (limit,))
     for r in rows:
         r["deliveries"] = json.loads(r.get("deliveries") or "[]")
         r["legs"] = json.loads(r["legs"]) if r.get("legs") else None
     return rows
+
+
+def _reset_scope(b) -> tuple[str, tuple]:
+    if not isinstance(b, dict):
+        raise ApiError(400, "JSON object expected")
+    if b.get("all") is True:
+        return "", ()
+    sid = b.get("strategy_id")
+    if not isinstance(sid, int):
+        raise ApiError(400, "Give strategy_id, or all: true")
+    return " AND strategy_id=?", (sid,)
+
+
+def api_signals_reset(_h, b, _q):
+    """Reset order records: hide them from Order records (one strategy, or all: true). Nothing is deleted, so it can
+    be undone with /api/signals/restore. Body {"strategy_id": 1} or {"all": true}; "dry": true only counts them.
+    Strategies, positions and live trading are not affected."""
+    where, args = _reset_scope(b)
+    n = db_exec(f"SELECT COUNT(*) AS n FROM signals WHERE reset_at IS NULL{where}", args, one=True)["n"]
+    if b.get("dry") or not n:
+        return {"count": n, "reset_at": None}
+    ts = now_iso()
+    db_exec(f"UPDATE signals SET reset_at=? WHERE reset_at IS NULL{where}", (ts, *args))
+    log(f"order records reset ({'all' if not args else 'strategy ' + str(args[0])}): {n}")
+    return {"count": n, "reset_at": ts}
+
+
+def api_signals_restore(_h, b, _q):
+    """Undo a reset: bring back the records hidden at reset_at (same scope as the reset)."""
+    where, args = _reset_scope(b)
+    ts = b.get("reset_at")
+    if not isinstance(ts, str) or not ts:
+        raise ApiError(400, "reset_at required")
+    n = db_exec(f"SELECT COUNT(*) AS n FROM signals WHERE reset_at=?{where}", (ts, *args), one=True)["n"]
+    db_exec(f"UPDATE signals SET reset_at=NULL WHERE reset_at=?{where}", (ts, *args))
+    if n:
+        log(f"order records restored: {n}")
+    return {"count": n}
 
 
 ROUTES = [
@@ -1010,6 +1049,8 @@ ROUTES = [
     ("POST", r"/api/webhook-test", api_webhook_test),
     ("POST", r"/api/fees", api_fees),
     ("GET", r"/api/signals", api_signals),
+    ("POST", r"/api/signals/reset", api_signals_reset),
+    ("POST", r"/api/signals/restore", api_signals_restore),
     ("GET", r"/api/hot-symbols", api_hot),
     ("GET", r"/api/ticker", api_ticker),
 ]

@@ -201,6 +201,13 @@ inline dicts such as `{"action": "buy", "qty": 1}`, computed values, keys writte
 places, and `qty` while Order size is an Amount. The Save dialog lists the code change and History keeps it. Typing a
 quantity in Order size updates the code's `qty` line straight away.
 
+## Reset order records
+
+**Reset…** in Order records clears the records shown (this strategy, or all strategies in the *All strategies* view)
+after a confirmation that says how many, with an *Export CSV first* link. The records are only hidden, not deleted:
+**Undo** right after brings them back (`POST /api/signals/reset` with `{"strategy_id": 1}` or `{"all": true}`,
+`POST /api/signals/restore` with the `reset_at` it returned). Strategies, positions and live trading are not affected.
+
 ## Fees
 
 Each strategy has optional **Fees per trade**, set in **Fee settings** (button on the Strategy card, or the + menu): pick
