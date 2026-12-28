@@ -71,6 +71,11 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .fees-h{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .fees-h small{text-transform:none;letter-spacing:0;color:var(--dim)}
 .osize{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tpsl{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.tp-f{display:flex;flex-direction:column;gap:4px;min-width:190px}.tp-f label{font-size:13px;color:var(--muted)}
+.tp-f .os-in{width:190px}.tp-f input{width:110px}.tp-f input:disabled{background:transparent}
+.tp-f small{font-size:11.5px;color:var(--dim)}.tp-f small b{color:var(--muted);font-weight:600}
+.tp-note{flex-basis:100%;font-size:12.5px;color:#8a6d00}
 .os-seg{margin-left:0;border-radius:99px;background:#fff}
 .os-seg button{padding:7px 14px;font-size:13px;font-weight:500}
 .os-seg button.on{background:#ffe600;color:#111;font-weight:600}
@@ -735,6 +740,12 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div class="os-in"><span class="os-pre" id="osPre" hidden>$</span><input id="f_osize" type="number" min="0" step="any" placeholder="1" aria-label="Order quantity"><span class="os-unit" id="osUnit">shares</span></div>
       <span class="os-hint" id="osHint"></span>
     </div>
+    <div class="fees-h">Take profit / Stop loss <small>(% from the entry; empty = the code's own default)</small></div>
+    <div class="tpsl">
+      <div class="tp-f"><label for="f_tp">Take profit %</label><div class="os-in"><span class="os-pre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="tpInfo"></small></div>
+      <div class="tp-f"><label for="f_sl">Stop loss %</label><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small></div>
+      <div class="tp-note" id="tpslNote" hidden></div>
+    </div>
     <div class="fees-h">Initial capital <small>(optional; shown with the strategy, and used for equity and return % in Order records — it does not change how the strategy trades)</small></div>
     <div class="grid g4f">
       <div><label for="f_capital">Starting amount (USD)</label><input id="f_capital" type="number" min="0" step="any" placeholder="e.g. 10000"></div>
@@ -1217,6 +1228,7 @@ function setupEditor(){
                  'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-Enter': () => runTest('test'), 'Cmd-Enter': () => runTest('test')}});
     editor = {get: () => cm.getValue(), set: v => { cm.setValue(v); cm.clearHistory(); },
               replaceAt: (a, b, t) => cm.replaceRange(t, cm.posFromIndex(a), cm.posFromIndex(b), '+qty')};
+    let tpslT; cm.on('change', () => { clearTimeout(tpslT); tpslT = setTimeout(() => { try { refreshTpsl(); } catch(e) {} }, 300); });
     cm.on('change', (c, ch) => { if (ch.origin === 'paste' && ch.text.length > 3 && /def\s+on_bar\s*\(/.test(ch.text.join('\n'))) setTimeout(() => applyScriptSettings(cm.getValue())); });
   } else {
     editor = {get: () => ta.value, set: v => { ta.value = v; }, replaceAt: (a, b, t) => { ta.value = ta.value.slice(0, a) + t + ta.value.slice(b); }};
@@ -1383,6 +1395,44 @@ function writeSizeToParams(){
   syncCodeQty();
   sizeHint();
 }
+// ---- take profit / stop loss: bound to the code's own setting, whatever it is called ----
+const TP_KEYS = ['take_profit_pct', 'tp_pct', 'tp_net_pct', 'takeprofit_pct', 'profit_pct', 'target_pct', 'take_profit', 'tp'];
+const SL_KEYS = ['stop_loss_pct', 'sl_pct', 'stop_pct', 'stoploss_pct', 'loss_pct', 'stop_loss', 'sl'];
+// the code's default for key: a "key": <number> line of its own (as in a defaults dict); null if absent or ambiguous
+function codeDefault(code, key){
+  const re = new RegExp(String.raw`^[ \t]*(["'])${reEsc(key)}\1[ \t]*:[ \t]*(-?\d+(?:\.\d+)?)[ \t]*,?[ \t]*(?:#.*)?$`, 'gm');
+  const vals = [...code.matchAll(re)].map(m => +m[2]);
+  return vals.length && vals.every(v => v === vals[0]) ? vals[0] : null;
+}
+function findRiskKey(keys, code, params){
+  for (const k of keys) { const d = codeDefault(code, k); if (d !== null) return {key: k, def: d}; }
+  for (const k of keys) if (new RegExp(String.raw`(params|cfg|p|CONFIG|DEFAULTS)\s*(\.get\(|\[)\s*["']${reEsc(k)}["']`).test(code)) return {key: k, def: null};
+  for (const k of keys) if (params && k in params) return {key: k, def: null};
+  return null;
+}
+let TPSL = {tp: null, sl: null};
+function refreshTpsl(){
+  const code = editor.get(), params = readParamsSafe() || {};
+  TPSL = {tp: findRiskKey(TP_KEYS, code, params), sl: findRiskKey(SL_KEYS, code, params)};
+  for (const [w, id, info] of [['tp', '#f_tp', '#tpInfo'], ['sl', '#f_sl', '#slInfo']]) {
+    const r = TPSL[w], el = $(id), inf = $(info);
+    el.disabled = !r;
+    if (!r) { el.value = ''; el.placeholder = '—'; inf.innerHTML = 'not in this code'; continue; }
+    if (document.activeElement !== el) el.value = params[r.key] ?? '';
+    el.placeholder = r.def !== null ? String(r.def) : '';
+    inf.innerHTML = `<code>${esc(r.key)}</code>${r.def !== null ? ` · code default <b>${esc(String(r.def))}%</b>` : ''}`;
+  }
+  const note = $('#tpslNote');
+  if (!TPSL.tp && !TPSL.sl) { note.hidden = false; note.textContent = `This code has no take-profit or stop-loss setting (looked for ${TP_KEYS.slice(0, 3).join(', ')}, ${SL_KEYS.slice(0, 2).join(', ')}…). Add one to its defaults, e.g. "take_profit_pct": 2, and use it in the code.`; }
+  else note.hidden = true;
+}
+function writeTpsl(w){
+  const r = TPSL[w]; if (!r) return;
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
+  const raw = $(w === 'tp' ? '#f_tp' : '#f_sl').value.trim();
+  if (raw !== '' && +raw >= 0) p[r.key] = +raw; else delete p[r.key];
+  $('#f_params').value = JSON.stringify(p, null, 2);
+}
 // fees in plain words: "$3 per order · min $1"
 const feeNum = v => String(+(+v).toFixed(6));
 function feeText(f){
@@ -1474,6 +1524,7 @@ function fillForm(s){
   $('#f_capital').value = s.capital ?? '';
   editor.set(s.code || '');
   updateSymbolHint();
+  refreshTpsl();
 }
 function updateSymbolHint(){
   const src = (META?.sources || []).find(x => x.id === $('#f_source').value);
@@ -2848,7 +2899,9 @@ $('#osMode').onclick = e => {
   writeSizeToParams(); $('#f_osize').focus();
 };
 $('#f_osize').addEventListener('input', writeSizeToParams);
-$('#f_params').addEventListener('input', () => syncSizeFromParams());
+$('#f_params').addEventListener('input', () => { syncSizeFromParams(); refreshTpsl(); });
+$('#f_tp').addEventListener('input', () => writeTpsl('tp'));
+$('#f_sl').addEventListener('input', () => writeTpsl('sl'));
 $('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint);
 $('#sideFees').onclick = () => feeDialog();
 function setStrats(open){

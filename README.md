@@ -183,6 +183,13 @@ The Strategy card's **Order size** sets what each order trades, kept in Params:
   or Params `"qty_step"`; never below one step. A strategy that exits with `ctx.params["qty"]` instead of its position may
   then close a slightly different size than it opened, so exit with the position (or the lot's own qty).
 
+### Take profit / Stop loss
+
+The Strategy card's **Take profit %** and **Stop loss %** use the code's own setting, whatever it is called: the first
+of `take_profit_pct`, `tp_pct`, `tp_net_pct`, … and `stop_loss_pct`, `sl_pct`, `stop_pct`, … that the code has. The
+code's value shows (greyed) as the default; empty = that default. A value goes into Params under the code's name and,
+on Save, into the code's line. If the code has no such setting the fields say so — add one to its defaults and use it.
+
 ### Params and the code stay in step
 
 On **Save**, each Params value is also written into the code's matching default, when the code has it as a plain
