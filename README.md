@@ -189,6 +189,9 @@ The Strategy card's **Take profit %** and **Stop loss %** use the code's own set
 of `take_profit_pct`, `tp_pct`, `tp_net_pct`, … and `stop_loss_pct`, `sl_pct`, `stop_pct`, … that the code has. The
 code's value shows (greyed) as the default; empty = that default. A value goes into Params under the code's name and,
 on Save, into the code's line. If the code has no such setting the fields say so — add one to its defaults and use it.
+Each has an **On/Off** switch bound to the code's `use_tp` / `use_sl` (or `tp_on`, `use_take_profit`, …): Off = no
+take profit / stop loss, On = the % applies, and **0% = exit when the price is back at the buy price**. A code without
+such a setting shows the switch greyed out (always on); add e.g. `"use_sl": True` to its defaults and use it.
 
 ### Params and the code stay in step
 

@@ -77,6 +77,12 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .tp-f small{font-size:11.5px;color:var(--dim)}.tp-f small b{color:var(--muted);font-weight:600}
 .tp-note{flex-basis:100%;font-size:12.5px;color:#8a6d00}
 .tp-amt{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.tp-amt.up{color:var(--up)}.tp-amt.dn{color:var(--down)}
+.tp-lab{display:flex;align-items:center;justify-content:space-between;gap:10px;width:190px}
+.tpsl .tp-f{width:300px;min-width:0;max-width:none}
+.toggle.mini{padding-top:0;gap:6px;font-size:12px;color:var(--muted)}.toggle.mini .sw{width:30px;height:17px}
+.toggle.mini .sw::after{width:11px;height:11px}.toggle.mini input:checked + .sw::after{left:16px}
+.toggle.mini.dis{opacity:.45;cursor:not-allowed}
+.tp-f input:disabled{opacity:.5}
 .tp-amt .warn0{color:#b45309;font-weight:500;font-size:12px}
 .tp-amt .muted{color:var(--muted);font-weight:400;font-size:12px}
 .tp-f{min-width:230px;max-width:330px}
@@ -744,10 +750,10 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div class="os-in"><span class="os-pre" id="osPre" hidden>$</span><input id="f_osize" type="number" min="0" step="any" placeholder="1" aria-label="Order quantity"><span class="os-unit" id="osUnit">shares</span></div>
       <span class="os-hint" id="osHint"></span>
     </div>
-    <div class="fees-h">Take profit / Stop loss <small>(% from the entry; empty = the code's own default)</small></div>
+    <div class="fees-h">Take profit / Stop loss <small>(% from the buy price; empty = the code's own default; 0 = exit when the price is back at the buy price)</small></div>
     <div class="tpsl">
-      <div class="tp-f"><label for="f_tp">Take profit %</label><div class="os-in"><span class="os-pre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="tpInfo"></small><span class="tp-amt up" id="tpAmt"></span></div>
-      <div class="tp-f"><label for="f_sl">Stop loss %</label><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small><span class="tp-amt dn" id="slAmt"></span></div>
+      <div class="tp-f"><div class="tp-lab"><label for="f_tp">Take profit %</label><label class="toggle mini" id="tpOnL"><input type="checkbox" id="f_tp_on"><span class="sw"></span><span class="tp-st"></span></label></div><div class="os-in"><span class="os-pre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="tpInfo"></small><span class="tp-amt up" id="tpAmt"></span></div>
+      <div class="tp-f"><div class="tp-lab"><label for="f_sl">Stop loss %</label><label class="toggle mini" id="slOnL"><input type="checkbox" id="f_sl_on"><span class="sw"></span><span class="tp-st"></span></label></div><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small><span class="tp-amt dn" id="slAmt"></span></div>
       <div class="tp-note" id="tpslNote" hidden></div>
     </div>
     <div class="fees-h">Initial capital <small>(optional; shown with the strategy, and used for equity and return % in Order records — it does not change how the strategy trades)</small></div>
@@ -1415,20 +1421,38 @@ function findRiskKey(keys, code, params){
   for (const k of keys) if (params && k in params) return {key: k, def: null};
   return null;
 }
+const TP_ON_KEYS = ['use_tp', 'tp_on', 'use_take_profit', 'take_profit_on', 'tp_enabled'];
+const SL_ON_KEYS = ['use_sl', 'sl_on', 'use_stop_loss', 'stop_loss_on', 'sl_enabled'];
+// the code's True/False default for key, from a "key": True line; null if absent or ambiguous
+function codeBool(code, key){
+  const vals = [...code.matchAll(new RegExp(String.raw`^[ \t]*(["'])${reEsc(key)}\1[ \t]*:[ \t]*(True|False)[ \t]*,?[ \t]*(?:#.*)?$`, 'gm'))].map(m => m[2] === 'True');
+  return vals.length && vals.every(v => v === vals[0]) ? vals[0] : null;
+}
+function findOnKey(keys, code, params){
+  for (const k of keys) { const d = codeBool(code, k); if (d !== null) return {key: k, def: d}; }
+  for (const k of keys) if (params && typeof params[k] === 'boolean') return {key: k, def: true};
+  return null;
+}
 let TPSL = {tp: null, sl: null};
 function refreshTpsl(){
   const code = editor.get(), params = readParamsSafe() || {};
   TPSL = {tp: findRiskKey(TP_KEYS, code, params), sl: findRiskKey(SL_KEYS, code, params)};
-  // does the code treat 0 as "off"? e.g. if p["sl_pct"] > 0 / ... if cfg["tp_pct"] else None
-  for (const r of [TPSL.tp, TPSL.sl]) if (r) r.zeroOff = new RegExp(String.raw`\[\s*["']${reEsc(r.key)}["']\s*\]\s*(?:>\s*0(?![.\d])|!=\s*0(?![.\d])|else\b)`).test(code)
-    || new RegExp(String.raw`#.*\b0\s*=\s*(?:no|off)\b`).test((code.split('\n').find(l => new RegExp(String.raw`["']${reEsc(r.key)}["']\s*:`).test(l)) || ''));
+  for (const [w, keys] of [['tp', TP_ON_KEYS], ['sl', SL_ON_KEYS]]) if (TPSL[w]) {
+    const o = findOnKey(keys, code, params); TPSL[w].on = o;
+    TPSL[w].enabled = o ? (typeof params[o.key] === 'boolean' ? params[o.key] : o.def) : true;
+  }
   for (const [w, id, info] of [['tp', '#f_tp', '#tpInfo'], ['sl', '#f_sl', '#slInfo']]) {
     const r = TPSL[w], el = $(id), inf = $(info);
-    el.disabled = !r;
+    const sw = $(w === 'tp' ? '#f_tp_on' : '#f_sl_on'), swl = sw.closest('label'), name = w === 'tp' ? 'take profit' : 'stop loss';
+    sw.checked = !!(r && r.enabled); sw.disabled = !(r && r.on);
+    swl.classList.toggle('dis', sw.disabled); swl.querySelector('.tp-st').textContent = r ? (r.enabled ? 'On' : 'Off') : '';
+    swl.title = !r ? '' : r.on ? `Turn the ${name} on or off (${r.on.key} in Params)` : `This code has no on/off setting for its ${name}: it is always on. Add e.g. "${w === 'tp' ? 'use_tp' : 'use_sl'}": True to its defaults and use it.`;
+    swl.hidden = !r;
+    el.disabled = !r || !r.enabled;
     if (!r) { el.value = ''; el.placeholder = '—'; inf.innerHTML = 'not in this code'; continue; }
     if (document.activeElement !== el) el.value = params[r.key] ?? '';
     el.placeholder = r.def !== null ? String(r.def) : '';
-    inf.innerHTML = `<code>${esc(r.key)}</code>${r.def !== null ? ` · code default <b>${esc(String(r.def))}%</b>` : ''}${r.zeroOff ? ` · 0 = no ${w === 'tp' ? 'take profit' : 'stop loss'}` : ''}`;
+    inf.innerHTML = `<code>${esc(r.key)}</code>${r.def !== null ? ` · code default <b>${esc(String(r.def))}%</b>` : ''}${r.on ? '' : ' · always on in this code'}`;
   }
   const note = $('#tpslNote');
   tpslAmounts();
@@ -1455,8 +1479,9 @@ function tpslAmounts(){
     const r = TPSL[w], el = $(id);
     if (!r) { el.textContent = ''; continue; }
     const raw = $(w === 'tp' ? '#f_tp' : '#f_sl').value.trim(), pct = raw !== '' ? +raw : r.def;
-    if (pct === 0 && r.zeroOff) { el.innerHTML = `<span class="muted">No ${w === 'tp' ? 'take profit' : 'stop loss'}</span>`; continue; }
-    if (pct === 0) { el.innerHTML = `<span class="warn0">0% = at the entry price: any move back to it exits</span>`; continue; }
+    if (!r.enabled) { el.innerHTML = `<span class="muted">Off: no ${w === 'tp' ? 'take profit' : 'stop loss'}</span>`; continue; }
+    if (pct === 0) { el.innerHTML = /net/.test(r.key) ? `<span class="muted">0% = sells when the profit just covers the fees</span>`
+      : `<span class="warn0">0% = sells when the price is back at the buy price${px ? ` (${esc(fmtPx(px))} now)` : ''}</span>`; continue; }
     if (!(pct > 0)) { el.textContent = ''; continue; }
     if (!px || !eq) { el.innerHTML = `<span class="muted">Run <i>Test latest bar</i> to see the $ amount</span>`; continue; }
     const amt = eq.q * px * mult * pct / 100, at = px * (1 + sign * pct / 100);
@@ -1464,6 +1489,13 @@ function tpslAmounts(){
     el.innerHTML = `≈ ${sign > 0 ? '+' : '−'}${esc(fmtMoney(+amt.toFixed(2)))} <span class="muted">${net ? 'after fees' : `at ${esc(fmtPx(at))}${a === 'option' ? ' premium' : ''}`}`
       + ` · ${esc(fmtQty(eq.q))}${eq.fixed ? ' (fixed in code)' : ''} × ${esc(fmtPx(px))}${mult > 1 ? ' × 100' : ''}</span>`;
   }
+}
+function writeTpslOn(w){
+  const r = TPSL[w]; if (!r || !r.on) return;
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); refreshTpsl(); return; }
+  p[r.on.key] = $(w === 'tp' ? '#f_tp_on' : '#f_sl_on').checked;
+  $('#f_params').value = JSON.stringify(p, null, 2);
+  refreshTpsl();
 }
 function writeTpsl(w){
   const r = TPSL[w]; if (!r) return;
@@ -2942,6 +2974,8 @@ $('#f_osize').addEventListener('input', writeSizeToParams);
 $('#f_params').addEventListener('input', () => { syncSizeFromParams(); refreshTpsl(); });
 $('#f_tp').addEventListener('input', () => writeTpsl('tp'));
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
+$('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
+$('#f_sl_on').addEventListener('change', () => writeTpslOn('sl'));
 $('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint);
 $('#sideFees').onclick = () => feeDialog();
 function setStrats(open){
