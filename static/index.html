@@ -76,6 +76,9 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .tp-f .os-in{width:190px}.tp-f input{width:110px}.tp-f input:disabled{background:transparent}
 .tp-f small{font-size:11.5px;color:var(--dim)}.tp-f small b{color:var(--muted);font-weight:600}
 .tp-note{flex-basis:100%;font-size:12.5px;color:#8a6d00}
+.tp-amt{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.tp-amt.up{color:var(--up)}.tp-amt.dn{color:var(--down)}
+.tp-amt .muted{color:var(--muted);font-weight:400;font-size:12px}
+.tp-f{min-width:230px;max-width:330px}
 .os-seg{margin-left:0;border-radius:99px;background:#fff}
 .os-seg button{padding:7px 14px;font-size:13px;font-weight:500}
 .os-seg button.on{background:#ffe600;color:#111;font-weight:600}
@@ -742,8 +745,8 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
     </div>
     <div class="fees-h">Take profit / Stop loss <small>(% from the entry; empty = the code's own default)</small></div>
     <div class="tpsl">
-      <div class="tp-f"><label for="f_tp">Take profit %</label><div class="os-in"><span class="os-pre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="tpInfo"></small></div>
-      <div class="tp-f"><label for="f_sl">Stop loss %</label><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small></div>
+      <div class="tp-f"><label for="f_tp">Take profit %</label><div class="os-in"><span class="os-pre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="tpInfo"></small><span class="tp-amt up" id="tpAmt"></span></div>
+      <div class="tp-f"><label for="f_sl">Stop loss %</label><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small><span class="tp-amt dn" id="slAmt"></span></div>
       <div class="tp-note" id="tpslNote" hidden></div>
     </div>
     <div class="fees-h">Initial capital <small>(optional; shown with the strategy, and used for equity and return % in Order records — it does not change how the strategy trades)</small></div>
@@ -1326,6 +1329,7 @@ function setSizeMode(m){
   $('#f_osize').setAttribute('aria-label', m === 'amount' ? 'Order amount in dollars' : 'Order quantity');
 }
 function sizeHint(){
+  try { tpslAmounts(); } catch(e) {}
   const v = +$('#f_osize').value, unit = sizeUnit(), a = sizeAsset(), el = $('#osHint');
   $('#osUnit').textContent = OS_MODE === 'amount' ? 'per order' : unit;
   if (!readParamsSafe()) { el.innerHTML = '<span class="bad">Params is not valid JSON — fix it to change the size here.</span>'; return; }
@@ -1423,8 +1427,37 @@ function refreshTpsl(){
     inf.innerHTML = `<code>${esc(r.key)}</code>${r.def !== null ? ` · code default <b>${esc(String(r.def))}%</b>` : ''}`;
   }
   const note = $('#tpslNote');
+  tpslAmounts();
   if (!TPSL.tp && !TPSL.sl) { note.hidden = false; note.textContent = `This code has no take-profit or stop-loss setting (looked for ${TP_KEYS.slice(0, 3).join(', ')}, ${SL_KEYS.slice(0, 2).join(', ')}…). Add one to its defaults, e.g. "take_profit_pct": 2, and use it in the code.`; }
   else note.hidden = true;
+}
+// the quantity one order really trades: a qty the code fixes (cfg["qty"] = 10) wins over Params / Order size
+function effectiveQty(){
+  const fixed = /^[ \t]*(?:cfg|CONFIG|p|params|DEFAULTS)\[["']qty["']\][ \t]*=[ \t]*(\d+(?:\.\d+)?)[ \t]*(?:#.*)?$/m.exec(editor.get());
+  if (fixed) return {q: +fixed[1], fixed: true};
+  const p = readParamsSafe() || {}, a = sizeAsset(), px = sizePrice();
+  if (+p.order_amount > 0) {
+    if (!px) return null;
+    const step = +p.qty_step || (a === 'stock' || a === 'option' ? 1 : 0.000001);
+    return {q: Math.max(step, Math.floor(p.order_amount / (px * (a === 'option' ? 100 : 1)) / step + 1e-9) * step)};
+  }
+  return {q: +p.qty > 0 ? +p.qty : 1};
+}
+// "≈ +$16.35 at 56.12" under Take profit / Stop loss: order value x %, before fees
+function tpslAmounts(){
+  const px = sizePrice(), eq = effectiveQty(), a = sizeAsset(), mult = a === 'option' ? 100 : 1;
+  const fmtPx = v => (+v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: v < 10 ? 4 : 2});
+  for (const [w, id, sign] of [['tp', '#tpAmt', 1], ['sl', '#slAmt', -1]]) {
+    const r = TPSL[w], el = $(id);
+    if (!r) { el.textContent = ''; continue; }
+    const raw = $(w === 'tp' ? '#f_tp' : '#f_sl').value.trim(), pct = raw !== '' ? +raw : r.def;
+    if (!(pct > 0)) { el.textContent = ''; continue; }
+    if (!px || !eq) { el.innerHTML = `<span class="muted">Run <i>Test latest bar</i> to see the $ amount</span>`; continue; }
+    const amt = eq.q * px * mult * pct / 100, at = px * (1 + sign * pct / 100);
+    const net = /net/.test(r.key);   // e.g. tp_net_pct: profit after fees, so the trigger price is further away
+    el.innerHTML = `≈ ${sign > 0 ? '+' : '−'}${esc(fmtMoney(+amt.toFixed(2)))} <span class="muted">${net ? 'after fees' : `at ${esc(fmtPx(at))}${a === 'option' ? ' premium' : ''}`}`
+      + ` · ${esc(fmtQty(eq.q))}${eq.fixed ? ' (fixed in code)' : ''} × ${esc(fmtPx(px))}${mult > 1 ? ' × 100' : ''}</span>`;
+  }
 }
 function writeTpsl(w){
   const r = TPSL[w]; if (!r) return;
@@ -1432,6 +1465,7 @@ function writeTpsl(w){
   const raw = $(w === 'tp' ? '#f_tp' : '#f_sl').value.trim();
   if (raw !== '' && +raw >= 0) p[r.key] = +raw; else delete p[r.key];
   $('#f_params').value = JSON.stringify(p, null, 2);
+  tpslAmounts();
 }
 // fees in plain words: "$3 per order · min $1"
 const feeNum = v => String(+(+v).toFixed(6));
