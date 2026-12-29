@@ -226,6 +226,13 @@ gets the body with its own fields: `account` (the account ID, also in the defaul
 `account.broker` for templates. An account used by a strategy can't be deleted. API: `GET/POST /api/accounts`,
 `PUT/DELETE /api/accounts/{id}`; a strategy's `account_ids` is a list of account ids.
 
+## Unrealized P&L
+
+The open position's P&L at the latest price: (latest close − average entry) × position (× 100 for option contracts),
+before fees. The latest close is the one the strategy's last run fetched, so it adds no data requests. It shows under
+Position in the status bar, as a tile next to Realized P&L (summed in *All strategies*) and in the sidebar.
+Auto-picked option strategies and spreads show "—": their candles are the underlying's, not the contract's.
+
 ## Reset order records
 
 **Reset…** in Order records clears the records shown (this strategy, or all strategies in the *All strategies* view)

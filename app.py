@@ -126,7 +126,8 @@ def db_exec(sql, args=(), one=False):
 
 
 MIGRATIONS = {
-    "strategies": [("avg_price", "REAL"), ("fees", "TEXT"), ("capital", "REAL"), ("account_ids", "TEXT")],
+    "strategies": [("avg_price", "REAL"), ("fees", "TEXT"), ("capital", "REAL"), ("account_ids", "TEXT"),
+                   ("last_price", "REAL"), ("last_price_at", "TEXT")],
     "signals": [("kind", "TEXT"), ("status", "TEXT"), ("reason", "TEXT"), ("position_before", "REAL"),
                 ("position_after", "REAL"), ("pnl", "REAL"), ("order_type", "TEXT"), ("legs", "TEXT"),
                 ("origin", "TEXT"), ("asset", "TEXT"), ("fee", "REAL"), ("reset_at", "TEXT")],
@@ -639,8 +640,10 @@ def process_live(sid: int, origin: str = "auto") -> dict:
             db_exec("UPDATE strategies SET last_run=?, last_error=? WHERE id=?", (ts, err[:2000], sid))
             log(f"#{sid} {s['name']}: ERROR {err}")
             return res
+        last_px = res.get("close") if isinstance(res.get("close"), (int, float)) else None   # for unrealized P&L
         if res.get("skipped"):
-            db_exec("UPDATE strategies SET last_run=? WHERE id=?", (ts, sid))
+            db_exec("UPDATE strategies SET last_run=?, last_price=COALESCE(?, last_price), "
+                    "last_price_at=CASE WHEN ? IS NULL THEN last_price_at ELSE ? END WHERE id=?", (ts, last_px, last_px, ts, sid))
             return res
         bar_time, urls, sent, failures = res["bar_time"], targets(s), [], []
         pos, avg = float(s.get("position") or 0), s.get("avg_price")
@@ -651,9 +654,10 @@ def process_live(sid: int, origin: str = "auto") -> dict:
                 failures.append(rec["fail"])
         for j, sig in enumerate(res.get("blocked") or []):
             record_order(s, sig, bar_time, 100 + j, "auto" if origin == "retry" else origin, pos, avg, urls, blocked=True)
-        db_exec("UPDATE strategies SET state=?, position=?, avg_price=?, last_bar_time=?, last_run=?, last_error=? WHERE id=?",
+        db_exec("UPDATE strategies SET state=?, position=?, avg_price=?, last_bar_time=?, last_run=?, last_error=?, "
+                "last_price=COALESCE(?, last_price), last_price_at=CASE WHEN ? IS NULL THEN last_price_at ELSE ? END WHERE id=?",
                 (json.dumps(res.get("state") or {}), res.get("position") or 0, avg, bar_time, ts,
-                 ("Webhook failed — " + " | ".join(failures))[:2000] if failures else None, sid))
+                 ("Webhook failed — " + " | ".join(failures))[:2000] if failures else None, last_px, last_px, ts, sid))
         res["deliveries"] = sent
         return res
     except Exception as e:  # keep the scheduler alive no matter what
