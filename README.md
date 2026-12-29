@@ -164,6 +164,18 @@ or in a `META = {"name": …, "source": …, "symbol": …, "timeframe": …}` d
 dict fills Params when there is no `# params:` line. With none of these, the first comment line becomes the Name, and a
 ticker at its start (e.g. `NVDA`) becomes the Symbol.
 
+The webhook message (**Payload template**) fills in too, from a top-level `MESSAGE`, `TEMPLATE`, `PAYLOAD_TEMPLATE`,
+`WEBHOOK_TEMPLATE`, `WEBHOOK_MESSAGE`, `ALERT_MESSAGE` or `PAYLOAD`: a string is sent as plain text, a dict as JSON, with
+the `{{placeholders}}` filled (or `"template"` in `META`):
+
+```python
+MESSAGE = """
+{{action}} {{qty}} {{symbol}} @ {{price}} ({{reason}})
+"""
+# or
+PAYLOAD_TEMPLATE = {"secret": "{{param.secret}}", "side": "{{action}}", "ticker": "{{symbol}}", "qty": "{{qty}}"}
+```
+
 ## Save, undo and history
 
 **Save** shows what will change (settings, Params key by key, and a line-by-line diff of the code) and asks first.

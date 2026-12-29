@@ -3147,6 +3147,8 @@ function scriptSettings(code){
   const meta = pyDict(code, 'META|SETTINGS|STRATEGY|HUB');
   if (meta) for (const [k, v] of Object.entries(meta)) { const key = KEYS[k.toLowerCase().replace(/_/g, ' ')] || (k in {fee_per_order:1} ? k : null); if (key && v != null && !(key in out)) out[key] = v; }
   if (!out.params) { const d = pyDict(code, 'DEFAULTS|PARAMS|PARAMETERS|CONFIG|DEFAULT_PARAMS'); if (d) { out.params = d; out._paramsFrom = /^(\w+)/.exec(code.slice(code.search(/^(DEFAULTS|PARAMS|PARAMETERS|CONFIG|DEFAULT_PARAMS)\b/m)))[1]; } }
+  const tpl = scriptTemplate(code, meta);
+  if (tpl) out.template = tpl.text, out._templateFrom = tpl.from;
   // guesses from the first comment line: "NVDA Grid Ladder (long only)"
   const first = (head[0] || '').trim();
   if (!out.name && first && !keyRe.test(first) && first.length <= 80) out.name = first.replace(/\s*\([^)]*\)\s*$/, '').replace(/[.:]$/, '').trim(), out._guess = (out._guess || []).concat('name');
@@ -3157,8 +3159,33 @@ function scriptSettings(code){
     const tf = t && normTf(t[2] ? t[1] + t[2] : t[1]); if (tf && /bar|candle|chart|timeframe|daily|hourly|\b\d+\s*(m|min|h)\b/i.test(t[0])) out.timeframe = tf, out._guess = (out._guess || []).concat('timeframe'); }
   return out;
 }
+// the script's own webhook message: PAYLOAD_TEMPLATE / WEBHOOK_TEMPLATE / TEMPLATE / MESSAGE = """...""" or "..."
+// (text sent as it is, {{placeholders}} filled), or the same names = {...} (sent as JSON); also META["template"]
+const TPL_NAMES = 'PAYLOAD_TEMPLATE|WEBHOOK_TEMPLATE|WEBHOOK_PAYLOAD|WEBHOOK_MESSAGE|ALERT_MESSAGE|PAYLOAD|TEMPLATE|MESSAGE';
+function pyString(code, names){
+  const m = new RegExp(`^(${names})\\s*(?::[^=\\n]*)?=\\s*([rRuU]?)("""|'''|"|')`, 'm').exec(code); if (!m) return;
+  const q = m[3], raw = /r/i.test(m[2]), ESC = {n: '\n', t: '\t', '\\': '\\', '"': '"', "'": "'", '\n': ''};
+  let i = m.index + m[0].length, str = '';
+  while (i < code.length) {
+    if (code.startsWith(q, i)) { if (q.length === 3 && str.startsWith('\n')) str = str.slice(1); return {name: m[1], text: str}; }
+    const c = code[i];
+    if (q.length === 1 && c === '\n') return;
+    if (c === '\\' && !raw) { const n = code[i + 1]; str += n in ESC ? ESC[n] : '\\' + n; i += 2; continue; }
+    str += c; i++;
+  }
+}
+function scriptTemplate(code, meta){
+  const s = pyString(code, TPL_NAMES);
+  if (s && s.text.trim()) return {text: s.text, from: s.name};
+  const d = pyDict(code, TPL_NAMES);
+  if (d) return {text: JSON.stringify(d, null, 2), from: (new RegExp(`^(${TPL_NAMES})\\b`, 'm').exec(code) || [, 'the script'])[1]};
+  const v = meta && (meta.template ?? meta.payload_template ?? meta.payload);
+  if (typeof v === 'string' && v.trim()) return {text: v, from: 'META'};
+  if (v && typeof v === 'object') return {text: JSON.stringify(v, null, 2), from: 'META'};
+}
 const AF_FIELDS = [['name', 'Name', '#f_name'], ['source', 'Data source', '#f_source'], ['symbol', 'Symbol', '#f_symbol'], ['timeframe', 'Timeframe', '#f_timeframe'],
-  ['lookback', 'Lookback', '#f_lookback'], ['capital', 'Capital', '#f_capital'], ['params', 'Params', '#f_params']];
+  ['lookback', 'Lookback', '#f_lookback'], ['capital', 'Capital', '#f_capital'], ['params', 'Params', '#f_params'],
+  ['template', 'Payload template', '#f_template']];
 function applyScriptSettings(code){
   if (!/^def\s+on_bar\s*\(/m.test(code)) return;
   const st = scriptSettings(code), want = {};
@@ -3175,6 +3202,7 @@ function applyScriptSettings(code){
   if (st.lookback != null && +st.lookback >= 20) want.lookback = String(Math.min(5000, Math.round(+st.lookback)));
   if (st.capital != null && isFinite(+String(st.capital).replace(/[$,]/g, ''))) want.capital = String(+String(st.capital).replace(/[$,]/g, ''));
   if (st.params) want.params = JSON.stringify(st.params, null, 2);
+  if (st.template) want.template = st.template;
   const fees = {...(st.fees || {})}; if (st.fee_per_order != null) fees.per_order = st.fee_per_order;
   const before = {}, changed = [];
   for (const [k, label, sel] of AF_FIELDS) {
@@ -3184,7 +3212,7 @@ function applyScriptSettings(code){
     if (old === want[k]) continue;
     if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === want[k])) continue;
     before[sel] = old; el.value = want[k];
-    changed.push(`<b>${label}</b> ${k === 'params' ? (st._paramsFrom ? `from <code>${esc(st._paramsFrom)}</code>` : 'from the script') : esc(el.tagName === 'SELECT' ? el.selectedOptions[0].textContent : want[k])}${(st._guess || []).includes(k) ? ' <i>(guessed)</i>' : ''}`);
+    changed.push(`<b>${label}</b> ${k === 'params' ? (st._paramsFrom ? `from <code>${esc(st._paramsFrom)}</code>` : 'from the script') : k === 'template' ? `from <code>${esc(st._templateFrom)}</code>` : esc(el.tagName === 'SELECT' ? el.selectedOptions[0].textContent : want[k])}${(st._guess || []).includes(k) ? ' <i>(guessed)</i>' : ''}`);
   }
   for (const k of FEE_KEYS) if (fees[k] != null && isFinite(+fees[k])) { const el = $('#fee_' + k); if (el.value !== String(+fees[k])) { before['#fee_' + k] = el.value; el.value = String(+fees[k]); } }
   if (Object.keys(before).some(x => x.startsWith('#fee_'))) { changed.push('<b>Fees</b>'); showFeeSum(); }
