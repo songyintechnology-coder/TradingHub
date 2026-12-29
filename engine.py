@@ -983,6 +983,45 @@ def apply_position(pos: float, sig: dict) -> float:
     return pos
 
 
+def max_order_qty(job: dict):
+    """The strategy's max quantity per order (Params max_order_qty), or None."""
+    v = _num((job.get("params") or {}).get("max_order_qty"))
+    return v if v and v > 0 else None
+
+
+def cap_order(pos: float, sig: dict, cap) -> dict:
+    """Max quantity per order: an order that opens or grows a position trades at most `cap`. One that only reduces
+    or closes it is never cut (a position can always be closed). A reversal keeps its close and caps the new side.
+    The order says so in its reason."""
+    q = _num(sig.get("qty")) or 0
+    if not cap or sig.get("action") in FLAT or q <= cap + 1e-12:
+        return sig
+    after = apply_position(pos, sig)
+    if after * pos >= 0 and abs(after) <= abs(pos) + 1e-12:
+        return sig                                    # only reduces the position
+    new_q = cap if (pos == 0 or after * pos > 0) else abs(pos) + min(abs(after), cap)
+    if new_q >= q - 1e-12:
+        return sig
+    new_q = round(new_q, 10)
+    if isinstance(sig.get("qty"), int) and float(new_q).is_integer():
+        new_q = int(new_q)
+    note = f"qty capped {q:g} → {new_q:g} (max {cap:g} per order)"
+    reason = sig.get("reason")
+    return {**sig, "qty": new_q, "qty_wanted": q, "reason": f"{reason} · {note}" if reason else note}
+
+
+def sync_capped_state(state: dict, sig: dict):
+    """After a capped opening order, the spread / contract the strategy remembers holds the capped quantity, so its
+    later close sells what was bought."""
+    if "qty_wanted" not in sig or not isinstance(state, dict):
+        return
+    sp, c = state.get("spread"), state.get("contract")
+    if sig.get("legs") and isinstance(sp, dict) and _num(sp.get("qty")) == sig["qty_wanted"]:
+        sp["qty"] = sig["qty"]
+    if isinstance(c, dict) and c.get("symbol") == sig.get("symbol") and _num(c.get("qty")) == sig["qty_wanted"]:
+        c["qty"] = sig["qty"]
+
+
 def _clean(o):
     """Make anything JSON-safe (numpy, pandas, NaN, dates)."""
     if isinstance(o, dict):
@@ -1086,6 +1125,7 @@ def execute(job: dict) -> dict:
     bar_time = df.index[-1].isoformat()
     close = float(df["close"].iloc[-1])
 
+    cap = max_order_qty(job)
     if mode == "replay":
         warm = int((job.get("params") or {}).get("warmup", 50))
         warm = max(1, min(warm, len(df) - 1))
@@ -1098,6 +1138,8 @@ def execute(job: dict) -> dict:
                     sub = df.iloc[: i + 1].copy()
                     ctx = Ctx(job, sub, state, pos, replay=True, cache=cache)
                     for s in normalize(fn(sub, ctx), ctx):
+                        s = cap_order(pos, s, cap)
+                        sync_capped_state(ctx.state, s)
                         prev = pos
                         pos = apply_position(pos, s)
                         s["position_after"] = pos
@@ -1136,6 +1178,8 @@ def execute(job: dict) -> dict:
                 "bars": _bars(df.tail(500)) if mode == "test" else None}
     kept, blocked = [], []
     for s in signals:
+        s = cap_order(pos, s, cap)
+        sync_capped_state(ctx.state, s)
         before, after = pos, apply_position(pos, s)
         if ctx.paused:
             if s["action"] == "open" or (abs(after) > abs(before) + 1e-12 and (before == 0 or after * before > 0)):

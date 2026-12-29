@@ -226,6 +226,18 @@ gets the body with its own fields: `account` (the account ID, also in the defaul
 `account.broker` for templates. An account used by a strategy can't be deleted. API: `GET/POST /api/accounts`,
 `PUT/DELETE /api/accounts/{id}`; a strategy's `account_ids` is a list of account ids.
 
+## Max quantity per order
+
+A safety limit next to Order size, kept in Params as `max_order_qty`; empty means no limit. The hub enforces it on every
+signal the code sends, in live runs, *Test latest bar* and *Replay history* alike:
+
+- an order that opens or adds to a position trades at most this much, and its reason says so ("qty capped 5 → 2");
+- an order that reduces or closes a position is never cut, so a position can always be closed in full;
+- a reversal (long to short or back) keeps its close and caps only the new side.
+
+When an option contract or spread is capped, the quantity the strategy remembers is capped too, so its exit sells what
+was bought.
+
 ## Unrealized P&L
 
 The open position's P&L at the latest price: (latest close − average entry) × position (× 100 for option contracts),
