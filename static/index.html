@@ -137,6 +137,9 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 #codeFallback{height:430px;border:0;border-radius:0}
 .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;position:sticky;bottom:0;z-index:10;background:linear-gradient(transparent,var(--bg) 30%);padding:14px 0 4px}
 .actions .sp{flex:1}
+/* also sticks under the header once scrolled past, so the buttons are always in view */
+.actions{top:var(--hdr-h,99px)}
+.actions.at-top{background:var(--bg);box-shadow:0 8px 16px -12px #0004;padding:10px 0;margin:0 -2px;padding-left:2px;padding-right:2px}
 .status{display:flex;gap:16px;flex-wrap:wrap;font-family:var(--mono);font-size:12px;color:var(--muted)}
 .status b{color:var(--text);font-weight:500}
 .status .err{color:var(--down)}
@@ -350,6 +353,7 @@ input:focus,select:focus,textarea:focus{border-color:#121212;box-shadow:0 0 0 3p
 pre{border:0;border-radius:12px;color:#d9e0e8}
 details.help summary{color:var(--muted)}
 .actions{background:linear-gradient(transparent,#fff 35%);padding:16px 0 6px}
+.actions.at-top{background:#fff;padding:10px 2px}
 .status{font-size:12.5px}
 .pill{background:#fff;border-color:var(--line2)}
 .pill.live{color:var(--up);border-color:#bfe5cc;background:#f0fbf4}
@@ -635,6 +639,8 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
   header{padding:0 12px 0 0;gap:10px}
   .brand{width:auto;font-size:16px;white-space:nowrap;padding:0 14px}
   header{display:flex;flex-wrap:wrap;row-gap:0;padding:0;gap:0;position:static}
+  .actions{top:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.actions::-webkit-scrollbar{display:none}
+  .actions .btn{flex:none}.actions .sp{flex:0 0 4px}
   .brand{flex:1 0 100%;min-height:54px}
   .clockwrap{order:2;flex:1 0 100%;padding:8px 10px;display:flex}
   .tape{order:3;flex:1 0 100%;height:40px;min-width:0;margin-right:0}
@@ -3248,6 +3254,12 @@ $('#copyCode').onclick = async () => {
   } catch(err) { toast('Could not copy: ' + err.message, 'bad'); }
   clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); label.textContent = 'Copy'; }, 1800);
 };
+// the action bar gets a solid background while stuck under the header
+(() => {
+  const bar = document.querySelector('.actions'); if (!bar) return;
+  const upd = () => { const top = parseFloat(getComputedStyle(bar).top) || 0; bar.classList.toggle('at-top', Math.abs(bar.getBoundingClientRect().top - top) < 1.5); };
+  addEventListener('scroll', upd, {passive: true}); addEventListener('resize', upd); upd();
+})();
 const setHdrH = () => document.documentElement.style.setProperty('--hdr-h', document.querySelector('header').offsetHeight + 'px');
 setHdrH(); addEventListener('resize', setHdrH);
 tickClock(); setInterval(tickClock, 1000);
