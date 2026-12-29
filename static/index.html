@@ -1707,7 +1707,9 @@ function renderStatus(){
     <span class="sid">#${s.id}</span>
     ${f('Last run', tz(s.last_run))}
     ${f('Last bar', tz(s.last_bar_time), s.last_bar_time && US_SOURCES.includes(s.source) ? esc(fmtNY(s.last_bar_time)) : '')}
-    ${f('Position', `<span class="${pos > 0 ? 'up' : pos < 0 ? 'down' : 'dim'}">${esc(fmtQty(pos))}</span>`)}
+    ${(() => { const u = unrealized(s);
+      return f('Position', `<span class="${pos > 0 ? 'up' : pos < 0 ? 'down' : 'dim'}">${esc(fmtQty(pos))}</span>`,
+        u.flat ? '' : `<span title="${esc(uTip(u))}">Unrealized ${u.na ? '<span class="dim">—</span>' : pnlTxt(u.v, u.pct)}</span>`); })()}
     ${f('Capital', cap ? esc(fmtMoney(cap.v)) : '<span class="dim">—</span>')}
     <div class="sf sstate" title="${esc(JSON.stringify(s.state || {}))}"><span class="sk">State</span><span class="skvs">${stHtml}</span></div>` +
     (s.last_error ? `<span class="err">⚠ ${esc(s.last_error)}</span>` : '');
@@ -1939,7 +1941,8 @@ async function loadList(){
     return `<div class="sitem ${s.id === CUR ? 'active' : ''}" data-id="${s.id}" title="${esc(s.name + ' · ' + (s.last_error || st.t))}">
       <div class="nm"><span class="dot ${st.k} ${s.running ? 'running' : ''}"></span><span class="nmt">${esc(s.name)}</span><span class="ini">${esc(initials(s.name))}</span></div>
       <div class="sub">${esc(s.symbol)} · ${esc(s.timeframe)} · ${esc((META.sources.find(x => x.id === s.source) || {}).label || s.source)}</div>
-      <div class="sub"><span class="st-${st.k}">${st.t}</span> · pos ${esc(s.position)}</div>
+      <div class="sub"><span class="st-${st.k}">${st.t}</span> · pos ${esc(s.position)}${(() => { const u = unrealized(s);
+        return u.flat || u.na ? '' : ` · <span class="${u.v > 0 ? 'up' : u.v < 0 ? 'down' : ''}" title="Unrealized P&amp;L, before fees">${u.v > 0 ? '+' : ''}${u.v.toFixed(2)}</span>`; })()}</div>
       ${stratCapital(s) ? `<div class="sub cap" title="Initial capital${stratCapital(s).from === 'params' ? ' (from Params)' : ''}">capital ${fmtMoney(stratCapital(s).v)}</div>` : ''}
       <div class="pctl">${ctlButtons(s)}</div></div>`;
   }).join('');
@@ -2493,6 +2496,22 @@ function filteredOrders(){
   const st = $('#oStatus').value, k = $('#oKind').value;
   return ORDERS.filter(r => (!st || r.status === st) && (!k || r.kind === k));
 }
+// unrealized P&L of the open position: (latest close - average entry) x position (x 100 for option contracts),
+// before fees. The latest close is the one the strategy's last run saw. Not for auto-picked options or spreads:
+// their candles are the underlying's, not the contract's.
+function unrealized(s){
+  if (!s) return {na: 'no strategy'};
+  const pos = +s.position || 0, st = s.state || {};
+  if (Math.abs(pos) < 1e-12 && !st.spread && !st.contract) return {flat: true, v: 0};
+  if (/_option_auto$/.test(s.source) || st.spread || st.contract) return {na: 'Option position: its candles are the underlying\'s, so there is no live contract price here'};
+  if (!(+s.avg_price > 0)) return {na: 'No average entry price on record for this position'};
+  if (!(+s.last_price > 0)) return {na: 'No price yet: it comes with the next run'};
+  const asset = ((META && META.sources.find(x => x.id === s.source)) || {}).asset, mult = asset === 'option' ? 100 : 1;
+  const px = +s.last_price, avg = +s.avg_price;
+  return {v: (px - avg) * pos * mult, pct: (px / avg - 1) * 100 * Math.sign(pos), px, avg, pos, mult, at: s.last_price_at};
+}
+const uTip = u => u.na || (u.flat ? 'No open position' :
+  `${fmtQty(u.pos)} × (${fmtN(u.px)} − ${fmtN(u.avg)} avg) before fees · price from the last run${u.at ? ', ' + fmtT(u.at) : ''}`);
 const pnlTxt = (v, pct, tip) => v == null ? '' : `<span class="pnl ${v > 0 ? 'up' : v < 0 ? 'dn' : ''}"${tip ? ` title="${esc(tip)}"` : ''}>${v > 0 ? '+' : ''}${(+v).toFixed(2)}` +
   (pct == null ? '' : ` <small>(${pct > 0 ? '+' : ''}${pct.toFixed(2)}%)</small>`) + '</span>';
 // cost of the closed part of the position, from the order itself: P&L = (exit - entry) x qty x multiplier
@@ -2533,6 +2552,16 @@ function capTiles(pnl){
   return [['Initial capital', fmtMoney(cap) + (note ? `<small class="cap-note">${esc(note)}</small>` : '')],
           ['Equity', `<span class="pnl ${pnl > 0 ? 'up' : pnl < 0 ? 'dn' : ''}" title="Initial capital + realized P&amp;L (after fees)">${fmtMoney(Math.round(eq * 100) / 100)} <small>(${ret > 0 ? '+' : ''}${ret.toFixed(2)}%)</small></span>`]];
 }
+function unrealTile(){
+  const list = OSCOPE === 'all' ? LIST : LIST.filter(x => x.id === CUR);
+  const us = list.map(unrealized), open = us.filter(u => !u.flat), known = open.filter(u => !u.na);
+  const label = 'Unrealized P&L';
+  if (!open.length) return [label, `<span class="dim" title="No open position">0.00</span>`];
+  if (!known.length) return [label, `<span class="dim" title="${esc(open.map(uTip).join('\n'))}">—</span>`];
+  const v = known.reduce((t, u) => t + u.v, 0), cost = known.reduce((t, u) => t + Math.abs(u.pos * u.avg * u.mult), 0);
+  const tip = OSCOPE === 'all' ? list.map((s, i) => us[i].flat ? null : `${s.name}: ${us[i].na ? '— ' + us[i].na : (us[i].v >= 0 ? '+' : '') + us[i].v.toFixed(2)}`).filter(Boolean).join('\n') : uTip(known[0]);
+  return [label, pnlTxt(v, cost ? v / cost * 100 : null, tip + '\nBefore fees.') + (open.length > known.length ? `<small class="cap-note">${open.length - known.length} without a price</small>` : '')];
+}
 function renderOrders(){
   const rows = filteredOrders(), all = ORDERS, showStrat = OSCOPE === 'all', NC = showStrat ? 12 : 11;
   $('#histHead').innerHTML = `<tr><th>Time (MYT)</th><th>Symbol</th>${showStrat ? '<th>Strategy</th>' : ''}<th>Type</th><th>Action</th><th>Qty</th><th>Price</th><th title="Qty × price (× 100 for options)">Amount</th><th>P&amp;L</th><th>Position</th><th>Status</th><th>Via</th></tr>`;
@@ -2545,7 +2574,7 @@ function renderOrders(){
     ['Orders', sent.length], ['Entries', all.filter(r => r.kind === 'entry' && r.status !== 'skipped').length],
     ['Exits', all.filter(r => (r.kind === 'exit' || r.kind === 'reverse') && r.status !== 'skipped').length],
     ...capTiles(pnl),
-    ['Realized P&L', pnlTxt(pnl, totPct) || '0.00'], ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
+    ['Realized P&L', pnlTxt(pnl, totPct) || '0.00'], unrealTile(), ['Win rate', closes.length ? Math.round(wins / closes.length * 100) + '%' : '—'],
     ['Fees', (() => { const f = all.filter(r => r.status !== 'skipped').reduce((t, r) => t + (r.fee || 0), 0); return f ? f.toFixed(2) : '—'; })()],
     ['Failed', all.filter(r => r.status === 'failed' || r.status === 'no_webhook').length], ['Skipped', all.filter(r => r.status === 'skipped').length]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span>${v}</div>`).join('');
