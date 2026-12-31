@@ -473,6 +473,7 @@ header>#tokenBtn{grid-row:1;grid-column:6;align-self:center}
 .tk[data-sym]{cursor:pointer}
 .tape-track.moving{animation:tape 60s linear infinite}
 .tape:hover .tape-track{animation-play-state:paused}.tape{overflow-x:auto;scrollbar-width:none}.tape::-webkit-scrollbar{display:none}
+.tape{-webkit-mask-image:none;mask-image:none}.tape-track{padding-left:4px}
 .tape-run{display:flex;gap:26px;padding-right:26px}
 @keyframes tape{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.tape-track.moving{animation:none}.tape{overflow-x:auto}}
