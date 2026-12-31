@@ -209,6 +209,10 @@ details.help pre{margin-top:10px;max-height:none}
 .leg{padding:3px 8px;border-radius:4px;border:1px solid var(--line2)}
 .leg.b{color:var(--up);border-color:#1e5c45;background:#12261e}.leg.s{color:#ff8b8b;border-color:#6b2a2a;background:#2a1515}
 .sym-wrap{position:relative}
+.sym-q{display:inline-flex;align-items:baseline;gap:5px;margin-top:6px;padding:3px 10px;border:1px solid var(--line2);border-radius:999px;background:#fff;font-size:12.5px;cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden}
+.sym-q:hover{border-color:var(--muted)}.sym-q b{font-weight:600}.sym-q .px{font:500 12.5px var(--mono)}
+.sym-q em{font:500 12px var(--mono);font-style:normal}.sym-q.up em{color:var(--up)}.sym-q.dn em{color:var(--down)}
+.sym-q small{color:var(--dim);font-size:11px}.sym-q.err{cursor:default}
 .hot{position:absolute;top:100%;left:0;margin-top:4px;min-width:300px;z-index:30;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;box-shadow:0 10px 30px #0009;overflow:hidden}
 .hot .hd{display:flex;justify-content:space-between;padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);border-bottom:1px solid var(--line)}
 .hot .it{display:grid;grid-template-columns:22px 1fr auto auto;gap:10px;align-items:center;padding:7px 10px;cursor:pointer;font-family:var(--mono);font-size:12.5px}
@@ -834,7 +838,8 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div><label>Name</label><input id="f_name" placeholder="My strategy"></div>
       <div><label>Data source</label><select id="f_source"></select></div>
       <div class="sym-wrap"><label>Symbol</label><input id="f_symbol" placeholder="BTCUSDT" autocomplete="off">
-        <div class="hot" id="hotList" hidden></div></div>
+        <div class="hot" id="hotList" hidden></div>
+        <button type="button" class="sym-q" id="symQuote" hidden title="Open the full quote"></button></div>
       <div><label>Timeframe</label><select id="f_timeframe"></select></div>
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
@@ -1966,11 +1971,36 @@ function fillForm(s){
   refreshMaxLots();
   refreshTpsl();
 }
+// live price of the strategy's stock / crypto under Symbol (an option contract shows its underlying)
+let SQ_T = null, SQ_TIMER = null, SQ_SYM = '';
+function symQuoteSym(){
+  const src = $('#f_source').value, v = ($('#f_symbol').value || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!v || src === 'demo') return '';
+  const occ = /^([A-Z]{1,6})\d{6}[CP]\d{8}$/.exec(v);
+  return occ ? occ[1] : v.replace('/', '');
+}
+function symQuote(soon){
+  clearTimeout(SQ_T); SQ_T = setTimeout(loadSymQuote, soon ? 50 : 800);
+}
+async function loadSymQuote(quiet){
+  const el = $('#symQuote'), sym = symQuoteSym();
+  if (!sym) { el.hidden = true; SQ_SYM = ''; return; }
+  if (sym !== SQ_SYM) { SQ_SYM = sym; el.hidden = false; el.className = 'sym-q'; el.innerHTML = `<span class="muted">${esc(sym)} …</span>`; }
+  let r; try { r = await api('quote?symbol=' + encodeURIComponent(sym)); }
+  catch(e) { if (SQ_SYM !== sym) return; if (!quiet) { el.className = 'sym-q err'; el.innerHTML = `<span class="muted">No price for ${esc(sym)}</span>`; } return; }
+  if (SQ_SYM !== sym || symQuoteSym() !== sym) return;
+  const c = r.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : '';
+  const name = r.kind === 'crypto' ? r.symbol.replace(/USDT$/, '') : r.symbol;
+  const when = r.kind === 'crypto' ? '24h' : r.session === 'open' ? 'live' : 'closed';
+  el.className = 'sym-q ' + dir;
+  el.innerHTML = `<b>${esc(name)}</b> <span class="px">${qNum(r.last)}</span>${c == null ? '' : ` <em>${c > 0 ? '▲ +' : c < 0 ? '▼ ' : ''}${c.toFixed(2)}%</em>`} <small>${when}</small>`;
+  clearInterval(SQ_TIMER); SQ_TIMER = setInterval(() => { if (!document.hidden && !$('#symQuote').hidden) loadSymQuote(true); }, 60000);
+}
 function updateSymbolHint(){
   const src = (META?.sources || []).find(x => x.id === $('#f_source').value);
   $('#f_symbol').placeholder = src ? src.example : '';
   $('#autoOptHint').hidden = !/_option_auto$/.test($('#f_source').value);
-  optSourceNote();
+  optSourceNote(); symQuote(true);
 }
 // option scripts that pick their own contracts: say what the candles are, and warn on an auto-contract source
 function optSourceNote(){
@@ -3659,7 +3689,8 @@ $('#tpMode').addEventListener('click', e => { const b = e.target.closest('button
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
 $('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
 $('#f_sl_on').addEventListener('change', () => writeTpslOn('sl'));
-$('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint); $('#f_symbol').addEventListener('input', optSourceNote);
+$('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint); $('#f_symbol').addEventListener('input', optSourceNote); $('#f_symbol').addEventListener('input', () => symQuote());
+$('#symQuote').addEventListener('click', e => { e.stopPropagation(); if (SQ_SYM) qShow(SQ_SYM); });
 $('#sideFees').onclick = () => feeDialog();
 $('#sideAccts').onclick = () => accountsDialog();
 $('#accManage').onclick = () => accountsDialog();

@@ -130,6 +130,10 @@ the header tape opens its quote too, and **Use in strategy** puts the symbol (an
 edited. Quotes are kept 30 s per symbol on the server (`GET /api/quote?symbol=NVDA`), and a stock quote costs two Tiger
 requests, so searching does not use up the candle limit the strategies need.
 
+The strategy's own price also shows under **Symbol**: a chip with the last price and today's change (an option
+contract shows its underlying; crypto shows the 24-hour change). It refreshes every minute while the page is open, uses the
+same 30–60 s quote cache as the search, and opens the full quote when clicked.
+
 ## Order records
 
 Every signal is stored as an order: time (MYT), strategy, **entry / exit / reverse**, action, symbol, qty,
