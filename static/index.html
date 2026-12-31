@@ -108,6 +108,8 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .rules-b .rw{display:inline-block;font:600 11px var(--mono);letter-spacing:.04em;padding:1px 7px;border-radius:6px;margin-right:6px;vertical-align:1px}
 .rules-b .rw.in{background:#dff5ea;color:#13734a}.rules-b .rw.out{background:#fde4e1;color:#b3261e}.rules-b .rw.nt{background:#eceae4;color:#55524b}
 .pbox{margin:2px 0 6px}
+.sides{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:2px 0 14px}.sides .fees-h{margin:0}
+.sides .toggle span small{color:var(--dim);font-size:11.5px}.sides-h{color:var(--dim);font-size:12px}
 .src-note{margin:-2px 0 12px;padding:9px 13px;border-radius:12px;background:#eef4fb;color:#2c4a6b;font-size:12.5px;line-height:1.5;border:1px solid #d6e3f2}
 .src-note.warn{background:#fdf3dc;color:#7a5600;border-color:#f0dca6}
 .src-note code{font-size:11.5px}
@@ -850,6 +852,12 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div class="ml-f" id="mpWrap" title="Max position (Params max_position): the most this strategy holds at once. Buys that would go over are cut to fit; at the max they are skipped; sells are never cut. Empty = no limit."><label for="f_maxpos">Max position</label><div class="os-in"><input id="f_maxpos" type="number" min="0" step="any" placeholder="no limit" aria-label="Max position"><span class="os-unit" id="mpUnit">shares</span></div></div>
       <div class="ml-f" id="mlWrap" hidden><label for="f_maxlots">Max lots</label><div class="os-in"><input id="f_maxlots" type="number" min="1" step="1" aria-label="Max lots"><span class="os-unit">lots</span></div></div>
       <span class="os-hint" id="osHint"></span>
+    </div>
+    <div class="sides" id="sidesWrap" hidden>
+      <span class="fees-h">Option sides</span>
+      <label class="toggle mini" title="Params allow_calls: off = the hub skips buys of calls (long); exits still go out"><input type="checkbox" id="f_allow_calls" data-side="allow_calls"><span class="sw"></span><span>Buy calls <small>(long)</small></span></label>
+      <label class="toggle mini" title="Params allow_puts: off = the hub skips buys of puts; exits still go out"><input type="checkbox" id="f_allow_puts" data-side="allow_puts"><span class="sw"></span><span>Buy puts</span></label>
+      <small class="sides-h" id="sidesHint"></small>
     </div>
     <div class="fees-h">Take profit / Stop loss <small>(% from the buy price; empty = the code's own default; 0 = exit when the price is back at the buy price)</small></div>
     <div class="tpsl">
@@ -1665,7 +1673,7 @@ function renderRules(code){
 }
 
 // every "key": value line in the code's settings dict, with its # comment
-const HANDLED_KEYS = () => new Set(['qty', 'order_amount', 'qty_step', 'max_order_qty', 'max_position', 'tp_amount', 'tp_amount_key', 'tp_amount_qty',
+const HANDLED_KEYS = () => new Set(['allow_calls', 'allow_puts', 'qty', 'order_amount', 'qty_step', 'max_order_qty', 'max_position', 'tp_amount', 'tp_amount_key', 'tp_amount_qty',
   ...(TPSL.tp ? [TPSL.tp.key, TPSL.tp.on && TPSL.tp.on.key] : []), ...(TPSL.sl ? [TPSL.sl.key, TPSL.sl.on && TPSL.sl.on.key] : []), ...(MAXL ? [MAXL.key] : [])].filter(Boolean));
 function codeSettings(code){
   const re = new RegExp(String.raw`^[ \t]*(["'])([A-Za-z_]\w*)\1[ \t]*:[ \t]*(${PY_SCALAR})[ \t]*,?[ \t]*(?:#[ \t]*(.*))?$`, 'gm');
@@ -1723,7 +1731,22 @@ function writeParamBox(el){
   if (v === undefined || v === x.def) delete p[k]; else p[k] = v;
   $('#f_params').value = JSON.stringify(p, null, 2);
 }
-function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); optSourceNote(); } catch(e) { console.error(e); } }
+// buy calls / buy puts switches (Params allow_calls / allow_puts; the hub skips that side's buys, never exits)
+function renderSides(){
+  const code = editor.get(), src = $('#f_source').value, p = readParamsSafe() || {};
+  const show = /option/.test(src) || (/def\s+on_bar/.test(code) && isOptionScript(code));
+  $('#sidesWrap').hidden = !show; if (!show) return;
+  const off = [];
+  for (const k of ['allow_calls', 'allow_puts']) { const on = !(p[k] === false || ['false', '0', 'off', 'no'].includes(String(p[k] ?? '').toLowerCase())); $('#f_' + k).checked = on; if (!on) off.push(k === 'allow_calls' ? 'calls' : 'puts'); }
+  $('#sidesHint').textContent = off.length === 2 ? 'Both off: no new option buys. Open trades still exit.'
+    : off.length ? `Buys of ${off[0]} are skipped (shown as skipped in Order records); open ones still exit.` : 'Turn one off to skip its buys. Exits always go out.';
+}
+function writeSide(el){
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); renderSides(); return; }
+  if (el.checked) delete p[el.dataset.side]; else p[el.dataset.side] = false;
+  $('#f_params').value = JSON.stringify(p, null, 2); renderSides();
+}
+function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); optSourceNote(); renderSides(); } catch(e) { console.error(e); } }
 function refreshTpsl(){
   const code = editor.get(), params = readParamsSafe() || {};
   TPSL = {tp: findRiskKey(TP_KEYS, code, params), sl: findRiskKey(SL_KEYS, code, params)};
@@ -3627,6 +3650,8 @@ $('#f_params').addEventListener('input', () => { refreshMaxLots(); syncSizeFromP
 $('#f_maxlots').addEventListener('input', writeMaxLots);
 $('#f_maxq').addEventListener('input', writeMaxQ);
 $('#f_maxpos').addEventListener('input', writeMaxPos);
+$('#sidesWrap').addEventListener('change', e => { if (e.target.dataset.side) writeSide(e.target); });
+$('#f_source').addEventListener('change', renderSides);
 $('#pboxBody').addEventListener('input', e => { const el = e.target.closest('[data-pk]'); if (el) writeParamBox(el); });
 $('#pboxBody').addEventListener('change', e => { const el = e.target.closest('input[type=checkbox][data-pk]'); if (el) writeParamBox(el); });
 $('#f_tp').addEventListener('input', () => writeTpsl('tp'));

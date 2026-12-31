@@ -1110,6 +1110,52 @@ def cap_position(pos: float, sig: dict, cap):
             "reason": f"{reason} · {note}" if reason else note}
 
 
+_OFF = ("false", "0", "off", "no")
+
+
+def side_switches(job: dict):
+    """Params allow_calls / allow_puts (default on). Returns the set of option sides switched off."""
+    p = job.get("params") or {}
+    return {side for side, k in (("call", "allow_calls"), ("put", "allow_puts"))
+            if p.get(k) is False or str(p.get(k, "")).strip().lower() in _OFF}
+
+
+def option_side(sig: dict, job: dict):
+    """'call' / 'put' for an option order (option_type, the contract, or the auto-picked contract), else None."""
+    t = str(sig.get("option_type") or sig.get("right") or "").lower()
+    if t.startswith("c") or t.startswith("p"):
+        return "call" if t.startswith("c") else "put"
+    for v in (sig.get("contract"), sig.get("option_symbol"), sig.get("symbol")):
+        if isinstance(v, dict):
+            t = str(v.get("type") or v.get("right") or "").lower()
+            if t[:1] in ("c", "p"):
+                return "call" if t[:1] == "c" else "put"
+            v = v.get("symbol")
+        m = OCC.match(str(v or "").upper().replace(" ", ""))
+        if m:
+            return "call" if m.group(3) == "C" else "put"
+    c = job.get("contract")
+    if isinstance(c, dict) and sig.get("symbol") in (None, c.get("symbol")):
+        t = str(c.get("type") or "").lower()
+        if t[:1] in ("c", "p"):
+            return "call" if t[:1] == "c" else "put"
+    return None
+
+
+def side_blocked(pos: float, sig: dict, job: dict, off: set):
+    """A buy that opens or adds to a call / put position while that side is switched off: the skip note, else None.
+    Exits are never blocked; spreads (legs) are left alone."""
+    if not off or sig.get("legs") or sig.get("action") in FLAT:
+        return None
+    after = apply_position(pos, sig)
+    if not (sig.get("action") == "open" or (abs(after) > abs(pos) + 1e-12 and (pos == 0 or after * pos > 0))):
+        return None
+    side = option_side(sig, job)
+    if side in off:
+        return f"buy {side}s is switched off — entry skipped"
+    return None
+
+
 def sync_capped_state(state: dict, sig: dict):
     """After a capped opening order, the spread / contract the strategy remembers holds the capped quantity, so its
     later close sells what was bought."""
@@ -1238,12 +1284,18 @@ def execute(job: dict) -> dict:
         state, pos, cache, signals = {}, 0.0, {}, []
         cash, own_pos = 0.0, 0.0
         mult = 100 if job.get("contract") else 1
+        off = side_switches(job)
         try:
             with contextlib.redirect_stdout(buf):
                 for i in range(warm, len(df)):
                     sub = df.iloc[: i + 1].copy()
+                    before_state = json.loads(json.dumps(state, default=str)) if off else None
                     ctx = Ctx(job, sub, state, pos, replay=True, cache=cache)
+                    side_skip = False
                     for s in normalize(fn(sub, ctx), ctx):
+                        if side_blocked(pos, s, job, off):
+                            side_skip = True
+                            continue
                         s = cap_order(pos, s, cap)
                         s2 = cap_position(pos, s, maxp)
                         if s2 is None:
@@ -1262,7 +1314,8 @@ def execute(job: dict) -> dict:
                             cash -= (pos - prev) * px * mult
                             own_pos += pos - prev
                         signals.append(s)
-                    state = ctx.state
+                    # a switched-off side: the strategy forgets the buy, so it does not later sell what it never held
+                    state = before_state if side_skip and before_state is not None else ctx.state
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-4000:],
                     "logs": buf.getvalue()[-6000:], "bars": _bars(df)}
@@ -1278,6 +1331,8 @@ def execute(job: dict) -> dict:
         return {"ok": True, "skipped": True, "bar_time": bar_time, "close": close}
     state = dict(job.get("state") or {})
     pos = float(job.get("position") or 0)
+    off = side_switches(job)
+    before_state = json.loads(json.dumps(state, default=str)) if off else None
     ctx = Ctx(job, df, state, pos)
     try:
         with contextlib.redirect_stdout(buf):
@@ -1288,6 +1343,10 @@ def execute(job: dict) -> dict:
                 "bars": _bars(df.tail(500)) if mode == "test" else None}
     kept, blocked = [], []
     for s in signals:
+        note = side_blocked(pos, s, job, off)
+        if note:
+            blocked.append({**s, "skip_reason": note, "reason": f'{s["reason"]} · {note}' if s.get("reason") else note})
+            continue
         s = cap_order(pos, s, cap)
         s2 = cap_position(pos, s, maxp)
         if s2 is None:
@@ -1309,6 +1368,8 @@ def execute(job: dict) -> dict:
         s["position_after"] = pos
         kept.append(s)
     signals = kept
+    if before_state is not None and any("switched off" in (b.get("skip_reason") or "") for b in blocked) and not kept:
+        ctx.state = before_state      # the strategy forgets the skipped buy, so it never sells what it never held
     res = {"ok": True, "mode": mode, "bar_time": bar_time, "close": close, "signals": signals,
            "blocked": blocked, "state": ctx.state, "position": pos, "logs": buf.getvalue()[-6000:]}
     if mode == "test":

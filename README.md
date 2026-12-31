@@ -185,6 +185,14 @@ MESSAGE = """
 PAYLOAD_TEMPLATE = {"secret": "{{param.secret}}", "side": "{{action}}", "ticker": "{{symbol}}", "qty": "{{qty}}"}
 ```
 
+## Buy calls / buy puts switches
+
+Option strategies (an option source, or a script that trades options) show **Option sides** under Order size: **Buy calls
+(long)** and **Buy puts**, both on by default. Switching one off sets Params `allow_calls` / `allow_puts` to `false`; the
+hub then skips that side's buys (recorded as skipped in Order records) and the strategy forgets the skipped buy, so it never
+sends a sell for a contract it never held. Exits of trades already open always go out. Works for any script, without
+changing its code; the side is read from the order's `option_type`, its contract symbol, or the auto-picked contract.
+
 ## Rules and parameters from the script
 
 The Strategy card reads the code and shows two panels, updated as the code changes:
