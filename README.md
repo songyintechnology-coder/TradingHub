@@ -229,6 +229,12 @@ inline dicts such as `{"action": "buy", "qty": 1}`, computed values, keys writte
 places, and `qty` while Order size is an Amount. The Save dialog lists the code change and History keeps it. Typing a
 quantity in Order size updates the code's `qty` line straight away.
 
+**% or $.** The **% | $** switch beside Take profit sets it as dollars per order instead: Params `"tp_amount"` (the $
+wanted) and `"tp_amount_key"` (the code's % setting it drives, e.g. `tp_net_pct`). On every candle the hub turns the
+dollars into that % from the candle's close and the order quantity (Order size, Max per order, or `"tp_amount_qty"` when
+the code fixes its own quantity; × 100 for option contracts), so a lot bought on that candle aims for that many dollars.
+When the code's % is after fees (`tp_net_pct`), so are the dollars. Switching back turns the dollars into today's %.
+
 ## Trading accounts
 
 **Trading accounts** (sidebar) keeps named places to send orders: a name, broker / platform, the account's webhook
