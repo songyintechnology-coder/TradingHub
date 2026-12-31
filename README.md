@@ -213,7 +213,7 @@ changing its code; the side is read from the order's `option_type`, its contract
 **Trading hours** (every strategy, under the order size): switch the sessions new buys may go out in, the same
 ones as the clock: **Overnight** 9:00 PM – 4:00 AM, **Pre-market** 4:00 – 9:30 AM, **Regular** 9:30 AM – 4:00 PM,
 **After-hours** 4:00 – 8:00 PM (New York time; the week runs Sunday 9 PM to Friday 8 PM; US holidays are not
-checked). All on = no limit. Or pick **Custom** for any From / To (a window that ends before it starts runs
+checked). **All** (or every session on) = no limit. Or pick **Custom** for any From / To (a window that ends before it starts runs
 overnight). Saved in Params as `trade_sessions` (e.g. `"pre,regular"`) or `trade_start` / `trade_end`. A buy on a
 candle that closes outside is skipped (shown as skipped in Order records, also in Replay); sells and closes always
 go out. Tiger stock candles only come in Regular hours, so for those strategies the other sessions add no trades.
