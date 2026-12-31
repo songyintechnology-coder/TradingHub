@@ -614,6 +614,18 @@ aside.strats-closed .sh-chev{transform:rotate(-90deg)}
 .side-link .sl-t b{font-size:14px;font-weight:600}
 .side-link .sl-t small{font-size:11.5px;color:var(--side-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-link .sl-go{width:14px;height:14px;color:var(--side-muted);flex:none}
+.side-link .sl-ic.mkt{background:#d9f5e5;color:#0f6b3d}.side-link .mkt-chev{transition:transform .15s}.side-link.open .mkt-chev{transform:rotate(90deg)}
+.mkt-list{border:1px solid var(--side-line,#2a2a2a);background:var(--side2,#1a1a1a);border-radius:12px;padding:6px 6px 8px;color:var(--side-text)}
+.mkt-h{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--side-muted);padding:8px 6px 3px}
+.mkt-r{display:grid;grid-template-columns:minmax(38px,1fr) auto 54px 12px;align-items:baseline;gap:6px;padding:5px 6px;border-radius:8px;cursor:pointer;font-size:13px}
+.mkt-r:hover,.mkt-r:focus-visible{background:#262626;outline:none}.mkt-r b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mkt-r .px{font:500 12px var(--mono);text-align:right}.mkt-r em{font:500 11.5px var(--mono);font-style:normal;text-align:right;color:var(--side-muted)}
+.mkt-r em.up{color:#3ddc84}.mkt-r em.dn{color:#ff6b6b}
+.mkt-del{border:0;background:none;color:var(--side-muted);cursor:pointer;font-size:15px;line-height:1;padding:0}.mkt-del:hover{color:#ff6b6b}
+.mkt-np{color:#ffb020;font:500 11px var(--sans,inherit)}
+.mkt-e{font-size:12px;color:var(--side-muted);padding:4px 6px}
+.mkt-add input{width:100%;margin-top:8px;background:#111;border:1px solid #333;color:var(--side-text);border-radius:9px;padding:7px 10px;font-size:12.5px}
+.mkt-add input:focus{border-color:#ffe600;outline:none}
 body.side-collapsed .side-link{justify-content:center;padding:8px 0}
 body.side-collapsed .side-link .sl-t,body.side-collapsed .side-link .sl-go{display:none}
 body.side-collapsed aside .slist[hidden]{display:flex!important}
@@ -785,6 +797,14 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <span class="sl-ic acc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6.5L8 3l6 3.5M3.5 7v5M6.5 7v5M9.5 7v5M12.5 7v5M2 13.5h12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="sl-t"><b>Trading accounts</b><small id="sideAcctsSub">Where orders are sent</small></span>
       <svg class="sl-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
+    <button type="button" class="side-link" id="sideMkt" title="Market prices" aria-expanded="false" aria-controls="mktList">
+      <span class="sl-ic mkt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12l3.5-4 3 2.5L14 4M10.5 4H14v3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="sl-t"><b>Market</b><small id="sideMktSub">Prices</small></span>
+      <svg class="sl-go mkt-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="mkt-list" id="mktList" hidden>
+      <div id="mktRows"></div>
+      <form class="mkt-add" id="mktAdd" autocomplete="off"><input id="mktIn" placeholder="+ Add symbol (AAPL, ETH)" aria-label="Add a symbol to the market list" maxlength="20"></form>
+    </div>
   </div>
  </div>
 </aside>
@@ -2779,6 +2799,45 @@ $('#tapeTrack').addEventListener('click', e => { const tk = e.target.closest('.t
 // ---- price tape ----
 const tkFmt = v => v === null || v === undefined ? '–' : v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:2, minimumFractionDigits:2}) : v.toFixed(2);
 let _tapeSig = '', LAST_TICKER = null, LAST_TICKER_AT = 0;
+// ---------- sidebar Market list: the price tape, your strategies' symbols and a watchlist ----------
+const MKT = {open: false, q: {}, timer: null};
+const mktWatch = () => { try { return JSON.parse(localStorage.getItem('th_watch') || '[]'); } catch(e) { return []; } };
+const mktSaveWatch = w => { try { localStorage.setItem('th_watch', JSON.stringify(w.slice(0, 20))); } catch(e) {} };
+const mktKey = sym => { const v = String(sym || '').toUpperCase().replace(/[\s/]/g, ''); const occ = /^([A-Z]{1,6})\d{6}[CP]\d{8}$/.exec(v); return occ ? occ[1] : v.replace(/USD$/, 'USDT'); };
+function mktExtra(){
+  const tape = new Set((LAST_TICKER?.items || []).map(x => x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol));
+  const strat = [...new Set((LIST || []).filter(s => s.source !== 'demo' && s.symbol).map(s => mktKey(s.symbol)))].filter(x => !tape.has(x));
+  const watch = mktWatch().filter(x => !tape.has(x) && !strat.includes(x));
+  return {strat, watch};
+}
+function mktRow(sym, name, last, c, extra = '', err = ''){
+  const dir = c > 0 ? 'up' : c < 0 ? 'dn' : '';
+  return `<div class="mkt-r" data-q="${esc(sym)}" role="button" tabindex="0" title="${err ? esc(err) : 'Full quote for ' + esc(sym)}"><b>${esc(name)}</b><span class="px">${last == null ? (err ? '<small class="mkt-np">no price</small>' : '…') : tkFmt(last)}</span><em class="${dir}">${c == null ? '' : (c > 0 ? '+' : '') + c.toFixed(2) + '%'}</em>${extra}</div>`;
+}
+function renderMarket(){
+  const items = LAST_TICKER?.items || [], first = items.find(x => x.symbol === 'SPY') || items[0];
+  $('#sideMktSub').textContent = first ? `${first.symbol} ${tkFmt(first.last)} ${first.change_pct == null ? '' : (first.change_pct > 0 ? '▲ +' : first.change_pct < 0 ? '▼ ' : '') + first.change_pct.toFixed(2) + '%'}` : 'Prices';
+  if (!MKT.open) return;
+  const {strat, watch} = mktExtra(), q = s => MKT.q[s] || {};
+  const nm = s => s.replace(/USDT$/, '');
+  let html = `<div class="mkt-h">Indexes</div>` + (items.length ? items.map(x => mktRow(x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol, x.symbol, x.last, x.change_pct)).join('') : '<div class="mkt-e">Prices unavailable</div>');
+  if (strat.length) html += `<div class="mkt-h">Your strategies</div>` + strat.map(s => mktRow(s, nm(s), q(s).last, q(s).change_pct, '<i></i>', q(s).err)).join('');
+  html += `<div class="mkt-h">Watchlist</div>` + (watch.length ? watch.map(s => mktRow(s, nm(s), q(s).last, q(s).change_pct, `<button type="button" class="mkt-del" data-del="${esc(s)}" title="Remove ${esc(s)}" aria-label="Remove ${esc(s)}">×</button>`, q(s).err)).join('') : '<div class="mkt-e">Add a symbol below</div>');
+  $('#mktRows').innerHTML = html;
+}
+async function mktLoadQuotes(){
+  const {strat, watch} = mktExtra();
+  await Promise.all([...strat, ...watch].map(async s => {
+    try { const r = await api('quote?symbol=' + encodeURIComponent(s)); MKT.q[s] = {last: r.last, change_pct: r.change_pct}; }  // a good quote clears an old error
+    catch(e) { MKT.q[s] = {...(MKT.q[s] || {}), err: String(e.message || e)}; }
+  }));
+  renderMarket();
+}
+function mktToggle(open = !MKT.open){
+  MKT.open = open; $('#mktList').hidden = !open; $('#sideMkt').setAttribute('aria-expanded', String(open)); $('#sideMkt').classList.toggle('open', open);
+  clearInterval(MKT.timer);
+  if (open) { renderMarket(); mktLoadQuotes(); MKT.timer = setInterval(() => { if (!document.hidden) mktLoadQuotes(); }, 60000); }
+}
 async function loadTicker(){
   let r; try { r = await api('ticker'); } catch(e) { r = {items:[], errors:[String(e.message || e)]}; }
   LAST_TICKER = r; LAST_TICKER_AT = Date.now();
@@ -2787,6 +2846,7 @@ async function loadTicker(){
     const c = x.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl';
     return `<span class="tk${x.stale ? ' stale' : ''}" data-sym="${esc(x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol)}" title="Click for the full quote · ${esc(x.name)} (${esc(x.symbol)})${x.kind === 'stock' ? ' · Tiger · latest close vs previous close' : ' · Binance · 24h change'}${x.stale ? ' · last refresh failed, showing the previous price' : ''}"><b>${esc(x.name === x.symbol ? x.symbol : x.name)}</b>${x.name === x.symbol ? '' : `<i>${esc(x.symbol)}</i>`}<span class="px">${tkFmt(x.last)}</span><em class="${dir}">${c === null || c === undefined ? '' : (c > 0 ? '▲ +' : c < 0 ? '▼ ' : '') + c.toFixed(2) + '%'}</em></span>`;
   }).join('') : `<span class="tk dim" title="${esc((r.errors || []).join(' · '))}">Prices unavailable</span>`;
+  renderMarket();
   if (html === _tapeSig) return;
   _tapeSig = html;
   const tr = $('#tapeTrack');
@@ -3690,6 +3750,19 @@ $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
 $('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
 $('#f_sl_on').addEventListener('change', () => writeTpslOn('sl'));
 $('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint); $('#f_symbol').addEventListener('input', optSourceNote); $('#f_symbol').addEventListener('input', () => symQuote());
+$('#sideMkt').addEventListener('click', () => mktToggle());
+$('#mktRows').addEventListener('click', e => {
+  const del = e.target.closest('[data-del]'); if (del) { e.stopPropagation(); mktSaveWatch(mktWatch().filter(x => x !== del.dataset.del)); renderMarket(); return; }
+  const r = e.target.closest('[data-q]'); if (r) { e.stopPropagation(); qShow(r.dataset.q); }
+});
+$('#mktRows').addEventListener('keydown', e => { const r = e.target.closest('[data-q]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); qShow(r.dataset.q); } });
+$('#mktAdd').addEventListener('submit', e => {
+  e.preventDefault(); const raw = $('#mktIn').value.trim(); if (!raw) return;
+  let sym = raw.toUpperCase().replace(/[\s/]/g, '');
+  if (/^(BTC|ETH|SOL|BNB|XRP|DOGE|ADA|AVAX|LINK|LTC|DOT|TRX|TON|SHIB|MATIC|PEPE|SUI|NEAR|UNI|ATOM)$/.test(sym)) sym += 'USDT';
+  sym = mktKey(sym);
+  mktSaveWatch([...mktWatch().filter(x => x !== sym), sym]); $('#mktIn').value = ''; renderMarket(); mktLoadQuotes();
+});
 $('#symQuote').addEventListener('click', e => { e.stopPropagation(); if (SQ_SYM) qShow(SQ_SYM); });
 $('#sideFees').onclick = () => feeDialog();
 $('#sideAccts').onclick = () => accountsDialog();
