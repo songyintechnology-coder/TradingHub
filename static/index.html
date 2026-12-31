@@ -97,8 +97,8 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .os-pre,.os-unit{color:var(--muted);font-size:13px;white-space:nowrap}
 .ml-f{display:flex;align-items:center;gap:8px}.ml-f label{font-size:13px;color:var(--muted);white-space:nowrap}
 .ml-f .os-in{width:120px}.ml-f input{width:56px}
-.os-hint .ml-h,.os-hint .mq-h{display:block;margin-top:2px}
-#mqWrap .os-in{width:170px}#mqWrap input{width:80px}
+.os-hint .ml-h,.os-hint .mq-h,.os-hint .mp-h{display:block;margin-top:2px}
+#mqWrap .os-in,#mpWrap .os-in{width:170px}#mqWrap input,#mpWrap input{width:80px}
 .os-np{color:var(--dim)}.os-hint{font-size:12.5px;color:var(--muted);flex:1;min-width:220px}.os-hint b{color:var(--text)}.os-hint .bad{color:var(--down)}
 .feesum{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .feesum .fs-v{font-size:15px;font-weight:600}.feesum .fs-v.none{color:var(--muted);font-weight:500}
@@ -826,6 +826,7 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       </div>
       <div class="os-in"><span class="os-pre" id="osPre" hidden>$</span><input id="f_osize" type="number" min="0" step="any" placeholder="1" aria-label="Order quantity"><span class="os-unit" id="osUnit">shares</span></div>
       <div class="ml-f" id="mqWrap" title="Max quantity per order (Params max_order_qty). An order that opens or adds to a position is cut to this; exits are never cut. Empty = no limit."><label for="f_maxq">Max per order</label><div class="os-in"><input id="f_maxq" type="number" min="0" step="any" placeholder="no limit" aria-label="Max quantity per order"><span class="os-unit" id="mqUnit">shares</span></div></div>
+      <div class="ml-f" id="mpWrap" title="Max position (Params max_position): the most this strategy holds at once. Buys that would go over are cut to fit; at the max they are skipped; sells are never cut. Empty = no limit."><label for="f_maxpos">Max position</label><div class="os-in"><input id="f_maxpos" type="number" min="0" step="any" placeholder="no limit" aria-label="Max position"><span class="os-unit" id="mpUnit">shares</span></div></div>
       <div class="ml-f" id="mlWrap" hidden><label for="f_maxlots">Max lots</label><div class="os-in"><input id="f_maxlots" type="number" min="1" step="1" aria-label="Max lots"><span class="os-unit">lots</span></div></div>
       <span class="os-hint" id="osHint"></span>
     </div>
@@ -1460,6 +1461,25 @@ function maxQHint(){
     + (eq && eq.q > cap + 1e-12 ? ` <span class="bad">Each ${MAXL ? 'lot' : 'order'} (${esc(fmtQty(eq.q))}${eq.fixed ? ', fixed in code' : ''}) is above it, so it will trade ${esc(fmtQty(cap))}.</span>` : '');
   el.appendChild(span);
 }
+const maxPos = () => { const v = +((readParamsSafe() || {}).max_position); return v > 0 ? v : null; };
+function writeMaxPos(){
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
+  const raw = $('#f_maxpos').value.trim();
+  if (raw !== '' && +raw > 0) p.max_position = +raw; else delete p.max_position;
+  $('#f_params').value = JSON.stringify(p, null, 2);
+  sizeHint();
+}
+// "Max position 30 shares ≈ $1,554.60: buys stop there (the last one is cut to fit); sells are never cut."
+function maxPosHint(){
+  const el = $('#osHint'); el.querySelector('.mp-h')?.remove();
+  const unit = sizeUnit(); $('#mpUnit').textContent = unit;
+  const cap = maxPos(); if (!cap || !readParamsSafe()) return;
+  const px = sizePrice(), mult = sizeAsset() === 'option' ? 100 : 1, eq = effectiveQty();
+  const span = document.createElement('span'); span.className = 'mp-h';
+  span.innerHTML = `Max position <b>${esc(fmtQty(cap))} ${esc(unit)}</b>${px ? ` ≈ ${esc(fmtMoney(+(cap * px * mult).toFixed(2)))}` : ''}: buys stop there (the last one is cut to fit); sells are never cut.`
+    + (eq && eq.q > cap + 1e-12 ? ` <span class="bad">One order (${esc(fmtQty(eq.q))}) is already above it, so each buy trades ${esc(fmtQty(cap))} at most.</span>` : '');
+  el.appendChild(span);
+}
 function writeMaxLots(){
   if (!MAXL) return;
   const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
@@ -1470,7 +1490,7 @@ function writeMaxLots(){
 }
 function sizeHint(){
   try { tpslAmounts(); } catch(e) {}
-  try { sizeHintBase(); } finally { maxLotsHint(); maxQHint(); }
+  try { sizeHintBase(); } finally { maxLotsHint(); maxQHint(); maxPosHint(); }
 }
 // "Most it holds: 3 lots × 0.002 = 0.006 BTC ≈ $293.52"
 function maxLotsHint(){
@@ -1485,6 +1505,8 @@ function maxLotsHint(){
     const tot = +(n * eq.q).toFixed(10);
     span.innerHTML = `Most it holds: ${esc(fmtQty(n))} lot${n === 1 ? '' : 's'} × ${esc(fmtQty(eq.q))}${eq.capped ? ' (max per order)' : eq.fixed ? ' (fixed in code)' : ''} = <b>${esc(fmtQty(tot))} ${esc(unit)}</b>`
       + (px ? ` ≈ <b>${esc(fmtMoney(+(tot * px * mult).toFixed(2)))}</b>.` : '.');
+    const mp = maxPos();
+    if (mp && mp < tot - 1e-12) span.innerHTML += ` <span class="bad">Max position stops it at ${esc(fmtQty(mp))} ${esc(unit)} (${esc(fmtQty(+(mp / eq.q).toFixed(2)))} lots).</span>`;
   }
   if (span.innerHTML) el.appendChild(span);
 }
@@ -1509,6 +1531,7 @@ function sizeHintBase(){
 function syncSizeFromParams(){
   const p = readParamsSafe() || {};
   if (document.activeElement !== $('#f_maxq')) $('#f_maxq').value = +p.max_order_qty > 0 ? p.max_order_qty : '';
+  if (document.activeElement !== $('#f_maxpos')) $('#f_maxpos').value = +p.max_position > 0 ? p.max_position : '';
   if (+p.order_amount > 0) { setSizeMode('amount'); $('#f_osize').value = p.order_amount; }
   else { setSizeMode('qty'); $('#f_osize').value = p.qty ?? ''; }
   sizeHint();
@@ -3469,6 +3492,7 @@ $('#f_osize').addEventListener('input', writeSizeToParams);
 $('#f_params').addEventListener('input', () => { refreshMaxLots(); syncSizeFromParams(); refreshTpsl(); });
 $('#f_maxlots').addEventListener('input', writeMaxLots);
 $('#f_maxq').addEventListener('input', writeMaxQ);
+$('#f_maxpos').addEventListener('input', writeMaxPos);
 $('#f_tp').addEventListener('input', () => writeTpsl('tp'));
 $('#tpMode').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (b && !b.classList.contains('on')) setTpMode(b.dataset.m); });
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));

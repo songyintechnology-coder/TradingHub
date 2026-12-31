@@ -1081,6 +1081,35 @@ def cap_order(pos: float, sig: dict, cap) -> dict:
     return {**sig, "qty": new_q, "qty_wanted": q, "reason": f"{reason} · {note}" if reason else note}
 
 
+def max_position(job: dict):
+    """The strategy's max position (Params max_position: most shares / contracts / coins held at once), or None."""
+    v = _num((job.get("params") or {}).get("max_position"))
+    return v if v and v > 0 else None
+
+
+def cap_position(pos: float, sig: dict, cap):
+    """Max position: an order that opens or adds may take the position (long or short) up to `cap` and no further.
+    Returns the order, cut to fit (its reason says so), or None when the position is already at the max.
+    Orders that only reduce or close it are never cut; a reversal keeps its close and caps the new side."""
+    if not cap or sig.get("action") in FLAT:
+        return sig
+    q = _num(sig.get("qty")) or 0
+    after = apply_position(pos, sig)
+    if abs(after) <= cap + 1e-12 or (after * pos >= 0 and abs(after) <= abs(pos) + 1e-12):
+        return sig
+    room = cap - abs(pos) if (pos == 0 or after * pos > 0) else None
+    new_q = abs(pos) + cap if room is None else room      # reversal: close all, open up to cap
+    new_q = round(max(new_q, 0.0), 10)
+    if new_q <= 1e-12:
+        return None
+    if isinstance(sig.get("qty"), int) and float(new_q).is_integer():
+        new_q = int(new_q)
+    note = f"qty cut {q:g} → {new_q:g} (max position {cap:g})"
+    reason = sig.get("reason")
+    return {**sig, "qty": new_q, "qty_wanted": sig.get("qty_wanted", q),
+            "reason": f"{reason} · {note}" if reason else note}
+
+
 def sync_capped_state(state: dict, sig: dict):
     """After a capped opening order, the spread / contract the strategy remembers holds the capped quantity, so its
     later close sells what was bought."""
@@ -1091,6 +1120,12 @@ def sync_capped_state(state: dict, sig: dict):
         sp["qty"] = sig["qty"]
     if isinstance(c, dict) and c.get("symbol") == sig.get("symbol") and _num(c.get("qty")) == sig["qty_wanted"]:
         c["qty"] = sig["qty"]
+    if not sig.get("legs"):
+        if _num(state.get("qty")) == sig["qty_wanted"]:         # e.g. state = {"entry": ..., "qty": 10}
+            state["qty"] = sig["qty"]
+        lots = state.get("lots")                                 # e.g. a ladder's newest lot {"entry", "qty"}
+        if isinstance(lots, list) and lots and isinstance(lots[-1], dict) and _num(lots[-1].get("qty")) == sig["qty_wanted"]:
+            lots[-1]["qty"] = sig["qty"]
 
 
 def _clean(o):
@@ -1196,7 +1231,7 @@ def execute(job: dict) -> dict:
     bar_time = df.index[-1].isoformat()
     close = float(df["close"].iloc[-1])
 
-    cap = max_order_qty(job)
+    cap, maxp = max_order_qty(job), max_position(job)
     if mode == "replay":
         warm = int((job.get("params") or {}).get("warmup", 50))
         warm = max(1, min(warm, len(df) - 1))
@@ -1210,6 +1245,10 @@ def execute(job: dict) -> dict:
                     ctx = Ctx(job, sub, state, pos, replay=True, cache=cache)
                     for s in normalize(fn(sub, ctx), ctx):
                         s = cap_order(pos, s, cap)
+                        s2 = cap_position(pos, s, maxp)
+                        if s2 is None:
+                            continue
+                        s = s2
                         sync_capped_state(ctx.state, s)
                         prev = pos
                         pos = apply_position(pos, s)
@@ -1250,6 +1289,12 @@ def execute(job: dict) -> dict:
     kept, blocked = [], []
     for s in signals:
         s = cap_order(pos, s, cap)
+        s2 = cap_position(pos, s, maxp)
+        if s2 is None:
+            note = f"max position {maxp:g} reached — entry skipped"
+            blocked.append({**s, "skip_reason": note, "reason": f'{s["reason"]} · {note}' if s.get("reason") else note})
+            continue
+        s = s2
         sync_capped_state(ctx.state, s)
         before, after = pos, apply_position(pos, s)
         if ctx.paused:

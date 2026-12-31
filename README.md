@@ -265,6 +265,16 @@ signal the code sends, in live runs, *Test latest bar* and *Replay history* alik
 When an option contract or spread is capped, the quantity the strategy remembers is capped too, so its exit sells what
 was bought.
 
+## Max position
+
+The most a strategy holds at once (shares, contracts or coins), next to Max per order and kept in Params as
+`max_position`; empty means no limit. The hub enforces it on every signal, live, in *Test latest bar* and in
+*Replay history*: a buy (or short) that would go over is cut to fit, and its reason says so ("qty cut 10 → 5"); one sent
+while the position is already at the max is recorded as **skipped** ("max position 30 reached"); sells and closes are
+never cut, and a reversal keeps its close and caps the new side. When a buy is cut, a quantity the strategy remembers
+for it (`ctx.state["qty"]`, the newest of `ctx.state["lots"]`, an option contract or spread) is cut too, so its exit
+sells what was bought.
+
 ## Unrealized P&L
 
 The open position's P&L at the latest price: (latest close − average entry) × position (× 100 for option contracts),
