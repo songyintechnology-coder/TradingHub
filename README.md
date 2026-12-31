@@ -185,6 +185,22 @@ MESSAGE = """
 PAYLOAD_TEMPLATE = {"secret": "{{param.secret}}", "side": "{{action}}", "ticker": "{{symbol}}", "qty": "{{qty}}"}
 ```
 
+## Rules and parameters from the script
+
+The Strategy card reads the code and shows two panels, updated as the code changes:
+
+- **Buy / sell rules** (**Option buy / sell rules** for option scripts): the script's header comments, or `on_bar`'s
+  docstring when there are none, with lines starting `BUY`, `BUY CALL`, `BUY PUT`, `SELL`, `EXIT`, `STOP`, `TP`,
+  `Entries`, `Contract`… marked. The `Name:` / `Source:` / `Page settings:` lines are left out (the form shows them).
+- **Strategy parameters** (**Option strategy parameters**): one box per `"key": value` line of the code's settings dict
+  (`CONFIG`, `DEFAULTS`, `p = {...}`…), labelled from the key with the line's `# comment` as help: numbers, text, and
+  On/Off switches for True/False. Settings that have their own box above (qty, take profit / stop loss, max lots…) are
+  not repeated. A change goes into Params, and on Save into the code's default line, so it works even for code that
+  ignores Params. Settings that share a line (`"fast": 4, "slow": 6`) are shown greyed: change those in the code.
+
+For option scripts on stock candles, the take profit / stop loss line says the % is of the option's own price instead of
+showing a $ amount worked out from the stock.
+
 ## Save, undo and history
 
 **Save** shows what will change (settings, Params key by key, and a line-by-line diff of the code) and asks first.

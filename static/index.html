@@ -98,6 +98,22 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .ml-f{display:flex;align-items:center;gap:8px}.ml-f label{font-size:13px;color:var(--muted);white-space:nowrap}
 .ml-f .os-in{width:120px}.ml-f input{width:56px}
 .os-hint .ml-h,.os-hint .mq-h,.os-hint .mp-h{display:block;margin-top:2px}
+.rules{margin:4px 0 14px;border:1px solid var(--line2);border-radius:14px;background:#fff;padding:0}
+.rules summary{cursor:pointer;list-style:none;padding:10px 14px;display:flex;align-items:baseline;gap:8px}
+.rules summary::-webkit-details-marker{display:none}
+.rules summary::before{content:'▸';color:var(--muted);font-size:12px;transition:transform .15s}.rules[open] summary::before{transform:rotate(90deg)}
+.rules summary .fees-h{margin:0}.rules summary small{color:var(--dim);font-size:11.5px}
+.rules-b{padding:0 16px 14px;font-size:13px;line-height:1.55;color:var(--text);max-height:360px;overflow:auto}
+.rules-b .rl{white-space:pre-wrap}.rules-b .rl.sub{color:var(--muted)}.rules-b .rl.gap{height:6px}
+.rules-b .rw{display:inline-block;font:600 11px var(--mono);letter-spacing:.04em;padding:1px 7px;border-radius:6px;margin-right:6px;vertical-align:1px}
+.rules-b .rw.in{background:#dff5ea;color:#13734a}.rules-b .rw.out{background:#fde4e1;color:#b3261e}.rules-b .rw.nt{background:#eceae4;color:#55524b}
+.pbox{margin:2px 0 6px}
+.pbox-b{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px;margin:6px 0 4px}
+.pp{display:flex;flex-direction:column;gap:3px;min-width:0}.pp label[for]{font-size:13px;color:var(--muted)}
+.pp input[type=number],.pp input[type=text]{width:100%}
+.pp small{font-size:11.5px;color:var(--dim);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pp.shared{opacity:.55}.pp.shared input{pointer-events:none}
+.pp-sw{align-self:flex-start;margin-top:4px}
 #mqWrap .os-in,#mpWrap .os-in{width:170px}#mqWrap input,#mpWrap input{width:80px}
 .os-np{color:var(--dim)}.os-hint{font-size:12.5px;color:var(--muted);flex:1;min-width:220px}.os-hint b{color:var(--text)}.os-hint .bad{color:var(--down)}
 .feesum{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -818,6 +834,7 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
     </div>
+    <details class="rules" id="rulesBox" open hidden><summary><span class="fees-h" id="rulesTitle">Buy / sell rules</span> <small id="rulesSub"></small></summary><div class="rules-b" id="rulesBody"></div></details>
     <div class="fees-h"><span id="osTitle">Order size</span> <small id="osSub">(what each order trades; kept in Params as <code>qty</code> or <code>order_amount</code>)</small></div>
     <div class="osize">
       <div class="seg os-seg" id="osMode" role="radiogroup" aria-label="Order size by">
@@ -836,6 +853,8 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div class="tp-f"><div class="tp-lab"><label for="f_sl">Stop loss %</label><label class="toggle mini" id="slOnL"><input type="checkbox" id="f_sl_on"><span class="sw"></span><span class="tp-st"></span></label></div><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small><span class="tp-amt dn" id="slAmt"></span></div>
       <div class="tp-note" id="tpslNote" hidden></div>
     </div>
+    <div class="pbox" id="pbox" hidden><div class="fees-h"><span id="pboxTitle">Strategy parameters</span> <small>(the code's own settings; empty = its default)</small></div>
+      <div class="pbox-b" id="pboxBody"></div><div class="hint" id="pboxNote"></div></div>
     <div class="fees-h">Initial capital <small>(optional; shown with the strategy, and used for equity and return % in Order records — it does not change how the strategy trades)</small></div>
     <div class="grid g4f">
       <div><label for="f_capital">Starting amount (USD)</label><input id="f_capital" type="number" min="0" step="any" placeholder="e.g. 10000"></div>
@@ -1610,6 +1629,97 @@ function findOnKey(keys, code, params){
   return null;
 }
 let TPSL = {tp: null, sl: null};
+// ---------- the script's own rules and settings ----------
+const isOptionScript = code => /pick_option|option_type|option_symbol|ctx\.contract\b|\bspread\(|_option_auto|"asset"\s*:\s*"option"|\bcalls?\b.*\bputs?\b/i.test(code);
+// the leading comment block (or on_bar's docstring when there is none), without the "Page settings" part
+function scriptRules(code){
+  const lines = code.split('\n'), out = [];
+  for (const l of lines) { if (/^\s*#/.test(l)) out.push(l.replace(/^\s*# ?/, '')); else if (!l.trim() && !out.length) continue; else if (l.trim()) break; else out.push(''); }
+  let txt = out.join('\n').trim();
+  if (!txt) { const m = /def\s+on_bar\s*\([^)]*\)\s*:\s*\n\s*("""|''')([\s\S]*?)\1/.exec(code); if (m) txt = m[2].replace(/^[ \t]+/gm, '').trim(); }
+  // drop the settings lines the form already shows (Name / Source / Symbol ... and a "Page settings:" block)
+  txt = txt.replace(/^(?:name|source|data source|symbol|timeframe|lookback(?: bars)?|capital|fee|params)\s*:.*$/gim, '')
+           .replace(/^Page settings:[\s\S]*?(?=\n\s*\n)/im, '').replace(/\n{3,}/g, '\n\n').trim();
+  return txt;
+}
+const RULE_WORDS = /^(BUY CALL|BUY PUT|SELL CALL|SELL PUT|BUY|SELL|EXIT|STOP|TP|SL|ENTRY|ENTRIES|SHORT|LONG|CLOSE|COVER|TAKE PROFIT|STOP LOSS|CONTRACT|Signals|Entries|Contract|Minimum option price|Strike check)\b/;
+function renderRules(code){
+  const box = $('#rulesBox'), txt = scriptRules(code), opt = isOptionScript(code);
+  box.hidden = !txt;
+  if (!txt) return;
+  $('#rulesTitle').textContent = opt ? 'Option buy / sell rules' : 'Buy / sell rules';
+  $('#rulesSub').textContent = '(from the script\'s comments)';
+  const html = txt.split('\n').map(l => {
+    const m = RULE_WORDS.exec(l.trim());
+    if (m) {
+      const w = m[1], cls = /SELL|EXIT|STOP|SL|CLOSE|COVER/i.test(w) && !/BUY/.test(w) ? 'out' : /BUY|ENTRY|ENTRIES|LONG|SHORT|TP|TAKE/i.test(w) ? 'in' : 'nt';
+      return `<div class="rl"><span class="rw ${cls}">${esc(w)}</span>${esc(l.trim().slice(w.length))}</div>`;
+    }
+    return l.trim() ? `<div class="rl sub" style="padding-left:${Math.min(6, (/^\s*/.exec(l)[0].length)) * 6}px">${esc(l.trim())}</div>` : '<div class="rl gap"></div>';
+  }).join('');
+  if (box.dataset.sig !== txt) { box.dataset.sig = txt; $('#rulesBody').innerHTML = html; }
+}
+
+// every "key": value line in the code's settings dict, with its # comment
+const HANDLED_KEYS = () => new Set(['qty', 'order_amount', 'qty_step', 'max_order_qty', 'max_position', 'tp_amount', 'tp_amount_key', 'tp_amount_qty',
+  ...(TPSL.tp ? [TPSL.tp.key, TPSL.tp.on && TPSL.tp.on.key] : []), ...(TPSL.sl ? [TPSL.sl.key, TPSL.sl.on && TPSL.sl.on.key] : []), ...(MAXL ? [MAXL.key] : [])].filter(Boolean));
+function codeSettings(code){
+  const re = new RegExp(String.raw`^[ \t]*(["'])([A-Za-z_]\w*)\1[ \t]*:[ \t]*(${PY_SCALAR})[ \t]*,?[ \t]*(?:#[ \t]*(.*))?$`, 'gm');
+  const seen = new Map();
+  for (const m of code.matchAll(re)) {
+    const k = m[2], v = pyScalarVal(m[3]);
+    if (typeof v === 'symbol') continue;
+    if (seen.has(k)) { if (seen.get(k).def !== v) seen.get(k).mixed = true; continue; }
+    seen.set(k, {key: k, def: v, note: (m[4] || '').trim()});
+  }
+  // keys that share a line ("fast": 4, "slow": 6): shown, but Save can't write them into the code
+  const multi = new RegExp(String.raw`(["'])([A-Za-z_]\w*)\1[ \t]*:[ \t]*(-?\d+(?:\.\d+)?|True|False)`, 'g');
+  for (const line of code.split('\n')) {
+    const hits = [...line.matchAll(multi)]; if (hits.length < 2 || /^\s*#/.test(line)) continue;
+    for (const h of hits) if (!seen.has(h[2])) seen.set(h[2], {key: h[2], def: pyScalarVal(h[3]), note: '', shared: true});
+  }
+  return [...seen.values()].filter(x => !x.mixed);
+}
+const humanKey = k => k.replace(/_/g, ' ').replace(/\b(pct)\b/g, '%').replace(/\b(usd)\b/gi, '$').replace(/\b(dte)\b/g, 'DTE').replace(/\b(tp)\b/g, 'TP').replace(/\b(sl)\b/g, 'SL').replace(/\bema\b/gi, 'EMA').replace(/^./, c => c.toUpperCase());
+function renderParamBox(){
+  const box = $('#pbox'), code = editor.get(), params = readParamsSafe() || {}, skip = HANDLED_KEYS();
+  const list = /def\s+on_bar/.test(code) ? codeSettings(code).filter(x => !skip.has(x.key)) : [];
+  box.hidden = !list.length;
+  if (!list.length) { box.dataset.sig = ''; return; }
+  const opt = isOptionScript(code);
+  $('#pboxTitle').textContent = opt ? 'Option strategy parameters' : 'Strategy parameters';
+  const sig = JSON.stringify(list);
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    $('#pboxBody').innerHTML = list.map(x => {
+      const id = 'pp_' + x.key, tip = esc((x.note ? x.note + ' · ' : '') + `${x.key} in Params; code default ${x.def === null ? 'None' : String(x.def)}` + (x.shared ? ' · shares a line with other settings in the code, so Save cannot write it there' : ''));
+      const input = typeof x.def === 'boolean'
+        ? `<label class="toggle mini pp-sw"><input type="checkbox" id="${id}" data-pk="${esc(x.key)}"><span class="sw"></span><span class="tp-st"></span></label>`
+        : `<input id="${id}" data-pk="${esc(x.key)}" ${typeof x.def === 'number' ? 'type="number" step="any"' : 'type="text"'} placeholder="${esc(x.def === null ? '' : String(x.def))}">`;
+      return `<div class="pp${x.shared ? ' shared' : ''}" title="${tip}"><label for="${id}">${esc(humanKey(x.key))}</label>${input}<small>${x.note ? esc(x.note) : `<code>${esc(x.key)}</code>`}</small></div>`;
+    }).join('');
+  }
+  for (const x of list) {
+    const el = $('#pp_' + x.key); if (!el || el === document.activeElement) continue;
+    const v = x.key in params ? params[x.key] : x.def;
+    if (el.type === 'checkbox') { el.checked = !!v; el.closest('label').querySelector('.tp-st').textContent = v ? 'On' : 'Off'; }
+    else el.value = x.key in params && params[x.key] !== null ? params[x.key] : '';
+  }
+  const shared = list.filter(x => x.shared).length;
+  $('#pboxNote').textContent = (opt ? 'Changes go into Params and, on Save, into the code\'s defaults. ' : 'Changes go into Params and, on Save, into the code\'s defaults. ')
+    + (shared ? `Greyed ones share a line in the code (e.g. "fast": 4, "slow": 6), so change those in the code itself.` : '');
+}
+function writeParamBox(el){
+  const k = el.dataset.pk, p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
+  const x = codeSettings(editor.get()).find(s => s.key === k); if (!x) return;
+  let v;
+  if (el.type === 'checkbox') { v = el.checked; el.closest('label').querySelector('.tp-st').textContent = v ? 'On' : 'Off'; }
+  else if (el.type === 'number') v = el.value.trim() === '' ? undefined : +el.value;
+  else v = el.value === '' ? undefined : el.value;
+  if (v === undefined || v === x.def) delete p[k]; else p[k] = v;
+  $('#f_params').value = JSON.stringify(p, null, 2);
+}
+function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); } catch(e) { console.error(e); } }
 function refreshTpsl(){
   const code = editor.get(), params = readParamsSafe() || {};
   TPSL = {tp: findRiskKey(TP_KEYS, code, params), sl: findRiskKey(SL_KEYS, code, params)};
@@ -1646,6 +1756,7 @@ function refreshTpsl(){
   tpslAmounts();
   if (!TPSL.tp && !TPSL.sl) { note.hidden = false; note.textContent = `This code has no take-profit or stop-loss setting (looked for ${TP_KEYS.slice(0, 3).join(', ')}, ${SL_KEYS.slice(0, 2).join(', ')}…). Add one to its defaults, e.g. "take_profit_pct": 2, and use it in the code.`; }
   else note.hidden = true;
+  refreshScriptInfo();
 }
 // the quantity one order really trades: a qty the code fixes (cfg["qty"] = 10) wins over Params / Order size
 function effectiveQty(raw){
@@ -1683,6 +1794,7 @@ function tpslAmounts(){
     if (pct === 0) { el.innerHTML = /net/.test(r.key) ? `<span class="muted">0% = sells when the profit just covers the fees</span>`
       : `<span class="warn0">0% = sells when the price is back at the buy price${px ? ` (${esc(fmtPx(px))} now)` : ''}</span>`; continue; }
     if (!(pct > 0)) { el.textContent = ''; continue; }
+    if (a !== 'option' && isOptionScript(editor.get())) { el.innerHTML = `<span class="muted">${sign > 0 ? '+' : '−'}${esc(fmtN(pct))}% of the option's own price (these candles are the underlying's, so no $ amount here)</span>`; continue; }
     if (!px || !eq) { el.innerHTML = `<span class="muted">Run <i>Test latest bar</i> to see the $ amount</span>`; continue; }
     const amt = eq.q * px * mult * pct / 100, at = px * (1 + sign * pct / 100);
     const net = /net/.test(r.key);   // e.g. tp_net_pct: profit after fees, so the trigger price is further away
@@ -3493,6 +3605,8 @@ $('#f_params').addEventListener('input', () => { refreshMaxLots(); syncSizeFromP
 $('#f_maxlots').addEventListener('input', writeMaxLots);
 $('#f_maxq').addEventListener('input', writeMaxQ);
 $('#f_maxpos').addEventListener('input', writeMaxPos);
+$('#pboxBody').addEventListener('input', e => { const el = e.target.closest('[data-pk]'); if (el) writeParamBox(el); });
+$('#pboxBody').addEventListener('change', e => { const el = e.target.closest('input[type=checkbox][data-pk]'); if (el) writeParamBox(el); });
 $('#f_tp').addEventListener('input', () => writeTpsl('tp'));
 $('#tpMode').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (b && !b.classList.contains('on')) setTpMode(b.dataset.m); });
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
