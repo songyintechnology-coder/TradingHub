@@ -78,6 +78,7 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .tp-note{flex-basis:100%;font-size:12.5px;color:#8a6d00}
 .tp-amt{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.tp-amt.up{color:var(--up)}.tp-amt.dn{color:var(--down)}
 .tp-lab{display:flex;align-items:center;justify-content:space-between;gap:10px;width:190px}
+.tpsl .tp-f:first-child .tp-lab{width:250px}.tp-lab label[for]{white-space:nowrap}.tp-seg{margin:0 auto 0 0;flex:none}.tp-seg button{padding:2px 10px!important;font-size:12px!important;min-width:30px}
 .tpsl .tp-f{width:300px;min-width:0;max-width:none}
 .toggle.mini{padding-top:0;gap:6px;font-size:12px;color:var(--muted)}.toggle.mini .sw{width:30px;height:17px}
 .toggle.mini .sw::after{width:11px;height:11px}.toggle.mini input:checked + .sw::after{left:16px}
@@ -786,7 +787,7 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
     </div>
     <div class="fees-h">Take profit / Stop loss <small>(% from the buy price; empty = the code's own default; 0 = exit when the price is back at the buy price)</small></div>
     <div class="tpsl">
-      <div class="tp-f"><div class="tp-lab"><label for="f_tp">Take profit %</label><label class="toggle mini" id="tpOnL"><input type="checkbox" id="f_tp_on"><span class="sw"></span><span class="tp-st"></span></label></div><div class="os-in"><span class="os-pre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="tpInfo"></small><span class="tp-amt up" id="tpAmt"></span></div>
+      <div class="tp-f"><div class="tp-lab"><label for="f_tp" id="tpLab">Take profit %</label><span class="seg tp-seg" id="tpMode" role="radiogroup" aria-label="Take profit by"><button type="button" data-m="pct" class="on" role="radio" aria-checked="true">%</button><button type="button" data-m="amt" role="radio" aria-checked="false">$</button></span><label class="toggle mini" id="tpOnL"><input type="checkbox" id="f_tp_on"><span class="sw"></span><span class="tp-st"></span></label></div><div class="os-in"><span class="os-pre" id="tpPre">+</span><input id="f_tp" type="number" min="0" step="any"><span class="os-unit" id="tpUnit">%</span></div><small id="tpInfo"></small><span class="tp-amt up" id="tpAmt"></span></div>
       <div class="tp-f"><div class="tp-lab"><label for="f_sl">Stop loss %</label><label class="toggle mini" id="slOnL"><input type="checkbox" id="f_sl_on"><span class="sw"></span><span class="tp-st"></span></label></div><div class="os-in"><span class="os-pre">−</span><input id="f_sl" type="number" min="0" step="any"><span class="os-unit">%</span></div><small id="slInfo"></small><span class="tp-amt dn" id="slAmt"></span></div>
       <div class="tp-note" id="tpslNote" hidden></div>
     </div>
@@ -1549,6 +1550,12 @@ function refreshTpsl(){
     const o = findOnKey(keys, code, params); TPSL[w].on = o;
     TPSL[w].enabled = o ? (typeof params[o.key] === 'boolean' ? params[o.key] : o.def) : true;
   }
+  if (TPSL.tp) TPSL.tp.amt = +params.tp_amount > 0 && params.tp_amount_key === TPSL.tp.key ? +params.tp_amount : null;
+  const tpAmtMode = !!(TPSL.tp && TPSL.tp.amt !== null) || (TP_MODE === 'amt' && !!TPSL.tp);
+  $('#tpMode').hidden = !TPSL.tp;
+  $('#tpMode').querySelectorAll('button').forEach(b => { const on = (b.dataset.m === 'amt') === tpAmtMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  $('#tpLab').textContent = tpAmtMode ? 'Take profit $/order' : 'Take profit %';
+  $('#tpPre').textContent = tpAmtMode ? '+$' : '+'; $('#tpUnit').textContent = tpAmtMode ? '' : '%'; $('#tpUnit').hidden = tpAmtMode;
   for (const [w, id, info] of [['tp', '#f_tp', '#tpInfo'], ['sl', '#f_sl', '#slInfo']]) {
     const r = TPSL[w], el = $(id), inf = $(info);
     const sw = $(w === 'tp' ? '#f_tp_on' : '#f_sl_on'), swl = sw.closest('label'), name = w === 'tp' ? 'take profit' : 'stop loss';
@@ -1558,6 +1565,12 @@ function refreshTpsl(){
     swl.hidden = !r;
     el.disabled = !r || !r.enabled;
     if (!r) { el.value = ''; el.placeholder = '—'; inf.innerHTML = 'not in this code'; continue; }
+    if (w === 'tp' && tpAmtMode) {
+      if (document.activeElement !== el) el.value = r.amt ?? '';
+      el.placeholder = 'e.g. 2';
+      inf.innerHTML = `<code>tp_amount</code> → <code>${esc(r.key)}</code> · as % per candle${r.on ? '' : ' · always on in this code'}`;
+      continue;
+    }
     if (document.activeElement !== el) el.value = params[r.key] ?? '';
     el.placeholder = r.def !== null ? String(r.def) : '';
     inf.innerHTML = `<code>${esc(r.key)}</code>${r.def !== null ? ` · code default <b>${esc(String(r.def))}%</b>` : ''}${r.on ? '' : ' · always on in this code'}`;
@@ -1592,6 +1605,14 @@ function tpslAmounts(){
     if (!r) { el.textContent = ''; continue; }
     const raw = $(w === 'tp' ? '#f_tp' : '#f_sl').value.trim(), pct = raw !== '' ? +raw : r.def;
     if (!r.enabled) { el.innerHTML = `<span class="muted">Off: no ${w === 'tp' ? 'take profit' : 'stop loss'}</span>`; continue; }
+    if (w === 'tp' && $('#tpUnit').hidden) {
+      if (!(+raw > 0)) { el.innerHTML = `<span class="muted">Enter the $ profit wanted per order</span>`; continue; }
+      if (!px || !eq) { el.innerHTML = `<span class="muted">Run <i>Test latest bar</i> to see the %</span>`; continue; }
+      const p2 = +raw / (eq.q * px * mult) * 100, net = /net/.test(r.key);
+      el.innerHTML = `≈ +${esc(fmtN(+p2.toFixed(3)))}% <span class="muted">${net ? 'after fees' : `at ${esc(fmtPx(px * (1 + p2 / 100)))}`}`
+        + ` · ${esc(fmtQty(eq.q))}${eq.capped ? ' (max per order)' : eq.fixed ? ' (fixed in code)' : ''} × ${esc(fmtPx(px))}${mult > 1 ? ' × 100' : ''} now · redone each candle</span>`;
+      continue;
+    }
     if (pct === 0) { el.innerHTML = /net/.test(r.key) ? `<span class="muted">0% = sells when the profit just covers the fees</span>`
       : `<span class="warn0">0% = sells when the price is back at the buy price${px ? ` (${esc(fmtPx(px))} now)` : ''}</span>`; continue; }
     if (!(pct > 0)) { el.textContent = ''; continue; }
@@ -1609,10 +1630,36 @@ function writeTpslOn(w){
   $('#f_params').value = JSON.stringify(p, null, 2);
   refreshTpsl();
 }
+var TP_MODE = 'pct';
+function setTpMode(m){
+  const r = TPSL.tp; if (!r) return;
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
+  const px = sizePrice(), eq = effectiveQty(), mult = sizeAsset() === 'option' ? 100 : 1, val = $('#f_tp').value.trim();
+  TP_MODE = m;
+  if (m === 'amt') {         // carry the current % over as dollars, when the price is known
+    const pct = val !== '' ? +val : r.def;
+    delete p[r.key];
+    if (pct > 0 && px && eq) { p.tp_amount = +(eq.q * px * mult * pct / 100).toFixed(2); p.tp_amount_key = r.key; if (eq.fixed) p.tp_amount_qty = eq.q; }
+  } else {                   // and back: the % the dollars work out to now
+    if (+p.tp_amount > 0 && px && eq) p[r.key] = +(+p.tp_amount / (eq.q * px * mult) * 100).toFixed(3);
+    delete p.tp_amount; delete p.tp_amount_key; delete p.tp_amount_qty;
+  }
+  $('#f_params').value = JSON.stringify(p, null, 2);
+  $('#f_tp').value = '';
+  refreshTpsl();
+}
 function writeTpsl(w){
   const r = TPSL[w]; if (!r) return;
   const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); return; }
   const raw = $(w === 'tp' ? '#f_tp' : '#f_sl').value.trim();
+  if (w === 'tp' && $('#tpUnit').hidden) {
+    const eq = effectiveQty();
+    if (raw !== '' && +raw > 0) { p.tp_amount = +raw; p.tp_amount_key = r.key; if (eq && eq.fixed) p.tp_amount_qty = eq.q; else delete p.tp_amount_qty; delete p[r.key]; }
+    else { delete p.tp_amount; delete p.tp_amount_key; delete p.tp_amount_qty; }
+    $('#f_params').value = JSON.stringify(p, null, 2);
+    tpslAmounts();
+    return;
+  }
   if (raw !== '' && +raw >= 0) p[r.key] = +raw; else delete p[r.key];
   $('#f_params').value = JSON.stringify(p, null, 2);
   tpslAmounts();
@@ -1696,6 +1743,7 @@ function feeDialog(){
   };
 }
 function fillForm(s){
+  TP_MODE = 'pct';
   $('#f_name').value = s.name || ''; $('#f_source').value = s.source || 'binance_spot';
   $('#f_symbol').value = s.symbol || ''; $('#f_timeframe').value = s.timeframe || '5m';
   $('#f_lookback').value = s.lookback || 300; $('#f_enabled').checked = !!s.enabled;
@@ -3289,6 +3337,7 @@ $('#f_params').addEventListener('input', () => { refreshMaxLots(); syncSizeFromP
 $('#f_maxlots').addEventListener('input', writeMaxLots);
 $('#f_maxq').addEventListener('input', writeMaxQ);
 $('#f_tp').addEventListener('input', () => writeTpsl('tp'));
+$('#tpMode').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (b && !b.classList.contains('on')) setTpMode(b.dataset.m); });
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
 $('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
 $('#f_sl_on').addEventListener('change', () => writeTpslOn('sl'));

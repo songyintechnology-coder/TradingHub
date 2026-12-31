@@ -748,6 +748,17 @@ class Ctx:
             if q is not None:
                 self.params = {**self.params, "qty": q}
         self.order_qty = self.params.get("qty", 1)
+        # Take profit by amount: Params "tp_amount" ($ per order) sets the code's own % key ("tp_amount_key") from
+        # this bar's price and the order quantity, so a lot bought now aims for that many dollars
+        tpa, key = _num(self.params.get("tp_amount")), self.params.get("tp_amount_key")
+        if tpa and tpa > 0 and isinstance(key, str) and key and self.close:
+            q = _num(self.params.get("tp_amount_qty")) or _num(self.params.get("qty")) or 1
+            cap = _num(self.params.get("max_order_qty"))
+            if cap and cap > 0:
+                q = min(q, cap)
+            value = abs(q) * self.close * (100 if (self.contract or self.source.endswith("_option")) else 1)
+            if value > 0:
+                self.params = {**self.params, key: round(tpa / value * 100, 6)}
 
     def candles(self, symbol=None, timeframe=None, limit=300, source=None) -> pd.DataFrame:
         """Extra closed candles, e.g. a higher timeframe or another symbol."""
