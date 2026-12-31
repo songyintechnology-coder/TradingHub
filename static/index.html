@@ -472,7 +472,7 @@ header>#tokenBtn{grid-row:1;grid-column:6;align-self:center}
 .tape-track{display:flex;width:max-content}
 .tk[data-sym]{cursor:pointer}
 .tape-track.moving{animation:tape 60s linear infinite}
-.tape:hover .tape-track{animation-play-state:paused}
+.tape:hover .tape-track{animation-play-state:paused}.tape{overflow-x:auto;scrollbar-width:none}.tape::-webkit-scrollbar{display:none}
 .tape-run{display:flex;gap:26px;padding-right:26px}
 @keyframes tape{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.tape-track.moving{animation:none}.tape{overflow-x:auto}}
@@ -2312,6 +2312,8 @@ function accountsDialog(opt = {}){
 function sideSummary(){
   $('#stratN').textContent = LIST.length || '';
   const liveN = LIST.filter(s => s.enabled).length;
+  const tapeSyms = [...new Set(LIST.filter(s => s.source !== 'demo' && s.symbol).map(s => mktKey(s.symbol)))].join(',');
+  if (LAST_TICKER && tapeSyms !== TAPE_SYMS) { TAPE_SYMS = tapeSyms; TAPE_Q_AT = 0; loadTicker(); }   // a strategy's symbol changed
   $('#stratSub').textContent = !LIST.length ? 'None yet: add one with +' : (liveN === LIST.length ? `All ${LIST.length} live` : `${liveN} of ${LIST.length} live`);
   const withFees = LIST.filter(s => Object.keys(s.fees || {}).length), sets = new Set(withFees.map(s => feeKey(s.fees)));
   $('#sideFeesSub').textContent = !LIST.length ? 'Set fees per strategy'
@@ -2930,21 +2932,35 @@ function showView(v, noHash){
   MKT.dtimer = setInterval(() => { if (!document.hidden && MKT.sel) mktSelect(MKT.sel, true); }, 30000);
   scrollTo(0, 0);
 }
+// the price tape: only the symbols your strategies trade, standing still
+let TAPE_Q_AT = 0, TAPE_SYMS = null;
 async function loadTicker(){
   let r; try { r = await api('ticker'); } catch(e) { r = {items:[], errors:[String(e.message || e)]}; }
   LAST_TICKER = r; LAST_TICKER_AT = Date.now();
-  const items = r.items || [];
-  const html = items.length ? items.map(x => {
-    const c = x.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl';
-    return `<span class="tk${x.stale ? ' stale' : ''}" data-sym="${esc(x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol)}" title="Click for the full quote · ${esc(x.name)} (${esc(x.symbol)})${x.kind === 'stock' ? ' · Tiger · latest close vs previous close' : ' · Binance · 24h change'}${x.stale ? ' · last refresh failed, showing the previous price' : ''}"><b>${esc(x.name === x.symbol ? x.symbol : x.name)}</b>${x.name === x.symbol ? '' : `<i>${esc(x.symbol)}</i>`}<span class="px">${tkFmt(x.last)}</span><em class="${dir}">${c === null || c === undefined ? '' : (c > 0 ? '▲ +' : c < 0 ? '▼ ' : '') + c.toFixed(2) + '%'}</em></span>`;
-  }).join('') : `<span class="tk dim" title="${esc((r.errors || []).join(' · '))}">Prices unavailable</span>`;
   renderMarket();
+  // strategy symbols the server's tape does not carry: own (cached) quotes, every 2 min in market hours, 10 min otherwise
+  const every = (META?.regular_hours_sources && isUsOpen()) ? 120000 : 600000;
+  if (Date.now() - TAPE_Q_AT > every) { TAPE_Q_AT = Date.now(); const {strat} = mktExtra();
+    await Promise.all(strat.map(async sym => { try { const q = await api('quote?symbol=' + encodeURIComponent(sym)); MKT.q[sym] = {last: q.last, change_pct: q.change_pct}; } catch(e) { MKT.q[sym] = {...(MKT.q[sym] || {}), err: String(e.message || e)}; } })); }
+  renderTape();
+}
+function isUsOpen(){
+  const t = new Date(new Date().toLocaleString('en-US', {timeZone: 'America/New_York'})), m = t.getHours() * 60 + t.getMinutes();
+  return t.getDay() > 0 && t.getDay() < 6 && m >= 570 && m < 970;
+}
+function renderTape(){
+  const tick = new Map((LAST_TICKER?.items || []).map(x => [x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol, x]));
+  const syms = [...new Set((LIST || []).filter(s => s.source !== 'demo' && s.symbol).map(s => mktKey(s.symbol)))];
+  const html = syms.length ? syms.map(sym => {
+    const t = tick.get(sym), q = MKT.q[sym] || {}, last = t ? t.last : q.last, c = t ? t.change_pct : q.change_pct;
+    const dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl', name = sym.replace(/USDT$/, '');
+    const users = (LIST || []).filter(x => mktKey(x.symbol) === sym).map(x => x.name).join(', ');
+    return `<span class="tk${t && t.stale ? ' stale' : ''}" data-sym="${esc(sym)}" title="Click for the full quote · ${esc(sym)} · used by ${esc(users)}"><b>${esc(name)}</b><span class="px">${last == null ? (q.err ? 'no price' : '…') : tkFmt(last)}</span><em class="${dir}">${c == null ? '' : (c > 0 ? '▲ +' : c < 0 ? '▼ ' : '') + c.toFixed(2) + '%'}</em></span>`;
+  }).join('') : `<span class="tk dim">Add a strategy to see its price here</span>`;
   if (html === _tapeSig) return;
   _tapeSig = html;
   const tr = $('#tapeTrack');
-  tr.innerHTML = `<div class="tape-run">${html}</div>` + (items.length ? `<div class="tape-run" aria-hidden="true">${html}</div>` : '');
-  tr.classList.toggle('moving', !!items.length);
-  requestAnimationFrame(() => { const w = tr.firstElementChild.offsetWidth; tr.style.animationDuration = Math.max(20, w / 45) + 's'; });
+  tr.innerHTML = `<div class="tape-run">${html}</div>`; tr.classList.remove('moving'); tr.style.animationDuration = '';
 }
 // ---- header chips: point at one (or tap it) for a detail card ----
 const HC_ICON = {

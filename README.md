@@ -134,6 +134,10 @@ The strategy's own price also shows under **Symbol**: a chip with the last price
 contract shows its underlying; crypto shows the 24-hour change). It refreshes every minute while the page is open, uses the
 same 30–60 s quote cache as the search, and opens the full quote when clicked.
 
+The price bar under the header shows only the symbols your strategies trade (an option contract counts as its underlying),
+standing still; click one for its quote. Symbols the server's index list already carries cost no extra data requests;
+the others use the cached quote, refreshed every 2 minutes in market hours and every 10 minutes otherwise.
+
 The sidebar is **Market**, **Strategies** and **Settings**. **Market** opens a page of its own (the address ends in
 `#market`, so a reload stays there): a price list with the indexes from the price tape, **Your strategies** (each
 strategy's stock or crypto not already listed; an option contract counts as its underlying) and a **Watchlist** kept in
