@@ -643,7 +643,9 @@ body.view-market main > :not(#mktPage){display:none!important}
 .mp-acts{margin-left:auto;display:flex;gap:8px}
 .mp-detail .q-px b{font:600 30px var(--mono)}.mp-detail .q-px em{font:500 16px var(--mono);font-style:normal;margin-left:10px}
 .mp-detail .q-px .up,.mp-detail .q-grid .up{color:var(--up)}.mp-detail .q-px .dn,.mp-detail .q-grid .dn{color:var(--down)}
-.mp-chart{height:260px;margin:12px 0}.mp-detail .q-rng{margin-top:14px}.mp-detail .q-grid{margin-top:4px}
+.mp-chart{height:260px;margin:6px 0 12px}
+.mp-rbar{display:flex;align-items:center;margin-top:12px}.mp-rng{margin-left:0}.mp-rng button{min-width:46px}
+.mp-rchg{margin-left:12px;font:500 12.5px var(--mono);color:var(--muted)}.mp-rchg.up{color:var(--up)}.mp-rchg.dn{color:var(--down)}.mp-detail .q-rng{margin-top:14px}.mp-detail .q-grid{margin-top:4px}
 .mp-users{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 6px;font-size:12.5px;color:var(--muted)}
 .chipbtn{border:1px solid var(--line2);background:#fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer}.chipbtn:hover{border-color:var(--text)}
 .mp-news{padding-bottom:8px!important}
@@ -2860,7 +2862,7 @@ $('#tapeTrack').addEventListener('click', e => { const tk = e.target.closest('.t
 const tkFmt = v => v === null || v === undefined ? '–' : v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:2, minimumFractionDigits:2}) : v.toFixed(2);
 let _tapeSig = '', LAST_TICKER = null, LAST_TICKER_AT = 0;
 // ---------- Market page: the price tape, your strategies' symbols, a watchlist, and a detail panel ----------
-const MKT = {open: false, q: {}, timer: null, sel: '', detail: null, chart: null, dtimer: null};
+const MKT = {open: false, q: {}, timer: null, sel: '', detail: null, chart: null, dtimer: null, range: (() => { try { return localStorage.getItem('th_mrange') || '1D'; } catch(e) { return '1D'; } })()};
 const mktWatch = () => { try { return JSON.parse(localStorage.getItem('th_watch') || '[]'); } catch(e) { return []; } };
 const mktSaveWatch = w => { try { localStorage.setItem('th_watch', JSON.stringify(w.slice(0, 30))); } catch(e) {} };
 const mktKey = sym => { const v = String(sym || '').toUpperCase().replace(/[\s/]/g, ''); const occ = /^([A-Z]{1,6})\d{6}[CP]\d{8}$/.exec(v); return occ ? occ[1] : v.replace(/USD$/, 'USDT'); };
@@ -2914,6 +2916,7 @@ async function mktSelect(sym, quiet){
       <span class="mp-acts">${tape ? '' : `<button type="button" class="btn sm" data-watch="${esc(sym)}">${inWatch ? 'Remove from watchlist' : '+ Add to watchlist'}</button>`}<button type="button" class="btn sm" data-mref>Refresh</button></span></div>
     <div class="q-px"><b>${qNum(r.last)}</b>${c == null ? '' : `<em class="${dir}">${r.change > 0 ? '+' : ''}${qNum(r.change)} (${c > 0 ? '+' : ''}${c.toFixed(2)}%)</em>`}</div>
     <div class="q-as">${r.time ? 'As of ' + esc(fmtT(r.time)) + ' · ' : ''}${esc(state)}</div>
+    <div class="mp-rbar"><div class="mp-rng seg" id="mpRange" role="radiogroup" aria-label="Chart range">${['1D', '1M', '1Y'].map(k => `<button type="button" role="radio" data-rng="${k}" class="${MKT.range === k ? 'on' : ''}" aria-checked="${MKT.range === k}">${k}</button>`).join('')}</div><span class="mp-rchg" id="mpRchg"></span></div>
     <div class="mp-chart" id="mpChart"></div>
     <div class="q-grid">
       <div><span>Open</span><b>${qNum(r.open)}</b></div><div><span>High</span><b>${qNum(r.high)}</b></div><div><span>Low</span><b>${qNum(r.low)}</b></div>
@@ -2927,15 +2930,24 @@ async function mktSelect(sym, quiet){
 function mktChart(r){
   const el = $('#mpChart'); if (!el) return;
   if (MKT.chart) { try { MKT.chart.remove(); } catch(e) {} MKT.chart = null; }
-  if (!window.LightweightCharts || !(r.line || []).length) { el.innerHTML = `<div class="q-load" style="padding:90px 0;text-align:center">${(r.line || []).length ? '' : 'No intraday prices'}</div>`; return; }
-  const col = r.change < 0 ? '#ef5a5a' : '#2fbf86';
+  const rng = MKT.range, day = rng === '1D';
+  let pts = day ? (r.line || []) : (r.daily || []);
+  if (rng === '1M') { const cut = (pts.length ? pts[pts.length - 1][0] : 0) - 31 * 86400; pts = pts.filter(p => p[0] >= cut); }
+  if (!day && pts.length && r.last != null && r.session === 'open' && r.line && r.line.length && pts[pts.length - 1][0] < r.line[r.line.length - 1][0] - 86400 / 2) pts = pts.concat([[r.line[r.line.length - 1][0], r.last]]);   // today, before its daily candle
+  // change over the range shown
+  const base = day ? r.prev : (pts[0] || [])[1], ch = base && r.last != null ? r.last - base : null, chp = ch != null ? ch / base * 100 : null;
+  const rc = $('#mpRchg'); if (rc) { rc.className = 'mp-rchg ' + (ch > 0 ? 'up' : ch < 0 ? 'dn' : ''); rc.textContent = ch == null ? '' : `${ch > 0 ? '+' : ''}${qNum(ch)} (${chp > 0 ? '+' : ''}${chp.toFixed(2)}%) ${day ? 'today' : rng === '1M' ? 'past month' : 'past year'}`; }
+  if (!window.LightweightCharts || !pts.length) { el.innerHTML = `<div class="q-load" style="padding:90px 0;text-align:center">${day ? 'No intraday prices' : 'No daily prices'}</div>`; return; }
+  const col = (day ? r.change : ch) < 0 ? '#ef5a5a' : '#2fbf86';
+  const dfmt = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', ...(rng === '1Y' ? {year: '2-digit'} : {})});
   MKT.chart = LightweightCharts.createChart(el, {height: 260, width: el.clientWidth, layout: {background: {color: 'transparent'}, textColor: '#8a877f', fontSize: 11},
-    grid: {vertLines: {visible: false}, horzLines: {color: '#eeece6'}}, rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, timeVisible: true, secondsVisible: false},
+    grid: {vertLines: {visible: false}, horzLines: {color: '#eeece6'}}, rightPriceScale: {borderVisible: false},
+    timeScale: {borderVisible: false, timeVisible: day, secondsVisible: false, tickMarkFormatter: day ? undefined : t => dfmt(t)},
     crosshair: {horzLine: {visible: true}}, handleScroll: false, handleScale: false,
-    localization: {timeFormatter: t => new Date(t * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}});
+    localization: {timeFormatter: t => day ? new Date(t * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}) : new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'})}});
   const series = MKT.chart.addAreaSeries({lineColor: col, topColor: col + '33', bottomColor: col + '05', lineWidth: 2, priceLineVisible: false, lastValueVisible: true});
-  series.setData(r.line.map(([t, v]) => ({time: t, value: v})));
-  if (r.prev && r.kind !== 'crypto') series.createPriceLine({price: r.prev, color: '#9a978f', lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: 'prev close'});
+  series.setData(pts.map(([t, v]) => ({time: t, value: v})));
+  if (day && r.prev && r.kind !== 'crypto') series.createPriceLine({price: r.prev, color: '#9a978f', lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: 'prev close'});
   MKT.chart.timeScale().fitContent();
 }
 // headlines (Alpaca / Benzinga news through /api/news, cached 5 min on the server)
@@ -3915,6 +3927,8 @@ $('#mpDetail').addEventListener('click', e => {
   const w = e.target.closest('[data-watch]');
   if (w) { const sym = w.dataset.watch, list = mktWatch(); mktSaveWatch(list.includes(sym) ? list.filter(x => x !== sym) : [...list, sym]); renderMarket(); mktLoadQuotes(); mktSelect(sym, true); return; }
   if (e.target.closest('[data-mref]')) { mktSelect(MKT.sel, true); return; }
+  const rb = e.target.closest('[data-rng]');
+  if (rb) { MKT.range = rb.dataset.rng; try { localStorage.setItem('th_mrange', MKT.range); } catch(e) {} $('#mpRange').querySelectorAll('[data-rng]').forEach(b => { const on = b.dataset.rng === MKT.range; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); if (MKT.detail) mktChart(MKT.detail); return; }
   const o = e.target.closest('[data-open]'); if (o) { select(+o.dataset.open); }
 });
 $('#mnChips').addEventListener('click', e => { const b = e.target.closest('[data-ntab]'); if (b && b.dataset.ntab !== NEWS.tab) { NEWS.tab = b.dataset.ntab; loadNews('tab'); } });

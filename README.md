@@ -141,7 +141,7 @@ the others use the cached quote, refreshed every 2 minutes in market hours and e
 The sidebar is **Market**, **Strategies** and **Settings**. **Market** opens a page of its own (the address ends in
 `#market`, so a reload stays there): a price list with the indexes from the price tape, **Your strategies** (each
 strategy's stock or crypto not already listed; an option contract counts as its underlying) and a **Watchlist** kept in
-this browser, next to a detail panel with the chart, day and 52-week ranges and the strategies that use the symbol. Search
+this browser, next to a detail panel with the chart (**1D** intraday, **1M** / **1Y** daily closes, with the change over the range), day and 52-week ranges and the strategies that use the symbol. Search
 any stock or crypto at the top, then **Add to watchlist**. Clicking a strategy, or the Strategies heading, goes back to the
 editor. Under them, **Headlines** lists the latest news (Benzinga, through the Alpaca news feed and the
 server's Alpaca keys; kept 5 minutes on the server): **Your symbols**, **All market**, or one symbol (each strategy

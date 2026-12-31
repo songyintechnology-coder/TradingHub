@@ -401,6 +401,8 @@ def fetch_quote(raw: str) -> dict:
         "high_52w": float(yr["high"].max()) if not yr.empty else None,
         "low_52w": float(yr["low"].min()) if not yr.empty else None,
         "line": [[int(t.timestamp()), float(c)] for t, c in zip(line.index, line["close"])],
+        # daily closes for the 1M / 1Y chart (already loaded for the 52-week range: no extra request)
+        "daily": [[int(t.timestamp()), float(c)] for t, c in zip(yr.index, yr["close"])] if not yr.empty else [],
         "time": (line.index[-1] + pd.Timedelta(minutes=5)).isoformat() if not line.empty else None,
     })
     return res
