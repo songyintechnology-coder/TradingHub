@@ -1186,12 +1186,53 @@ def trading_hours(job: dict):
     return (int(ma[1]) * 60 + int(ma[2])) if ma else 0, (int(mb[1]) * 60 + int(mb[2])) if mb else 24 * 60
 
 
+# Nasdaq 23/5 sessions, New York time (the same as the clock on the page). The week runs Sunday 9 PM to Friday 8 PM.
+SESSIONS = {"overnight": "Overnight", "pre": "Pre-market", "regular": "Regular", "after": "After-hours"}
+
+
+def session_at(t) -> str:
+    """'overnight' / 'pre' / 'regular' / 'after' / 'paused' (8-9 PM) / 'closed' (the weekend) for a New York time.
+    A candle that closes exactly at a session's end counts in that session (the 4:00 PM close is Regular)."""
+    m, wd = t.hour * 60 + t.minute, t.weekday()
+    if wd == 5 or (wd == 6 and m < 1260) or (wd == 4 and m > 1200):
+        return "closed"
+    if m > 1260 or m < 240:
+        return "overnight"
+    if m == 1260:
+        return "paused" if wd != 6 else "closed"
+    if m <= 240:
+        return "overnight"
+    if m <= 570:
+        return "pre"
+    if m <= 960:
+        return "regular"
+    if m <= 1200:
+        return "after"
+    return "paused"
+
+
+def trading_sessions(job: dict):
+    """Params trade_sessions ("pre,regular" or a list): the sessions new entries are allowed in, or None (all)."""
+    v = (job.get("params") or {}).get("trade_sessions")
+    if v in (None, "", []):
+        return None
+    items = v if isinstance(v, (list, tuple)) else re.split(r"[\s,]+", str(v))
+    got = {str(x).strip().lower() for x in items} & set(SESSIONS)
+    return None if not got or got == set(SESSIONS) else got
+
+
 def hours_note(job: dict, bar_time, timeframe: str = None):
-    """The skip note when this candle closes outside the strategy's trading hours, else None."""
-    w = trading_hours(job)
-    if not w or bar_time is None:
+    """The skip note when this candle closes outside the strategy's trading hours or sessions, else None."""
+    w, ses = trading_hours(job), trading_sessions(job)
+    if not (w or ses) or bar_time is None:
         return None
     t = (pd.Timestamp(bar_time) + pd.Timedelta(seconds=TF_SECONDS.get(timeframe or job.get("timeframe"), 0))).tz_convert(NY)
+    if ses:
+        now = session_at(t)
+        if now in ses:
+            return None
+        names = " + ".join(SESSIONS[k] for k in SESSIONS if k in ses)
+        return f"outside trading sessions ({names}); {t:%a %H:%M} New York is {SESSIONS.get(now, now)} — entry skipped"
     m, (a, b) = t.hour * 60 + t.minute, w
     inside = a <= m <= b if a <= b else (m >= a or m <= b)
     if inside:
@@ -1434,7 +1475,7 @@ def execute(job: dict) -> dict:
         s["position_after"] = pos
         kept.append(s)
     signals = kept
-    if before_state is not None and any(("switched off" in (b.get("skip_reason") or "")) or (b.get("skip_reason") or "").startswith("outside trading hours") for b in blocked) and not kept:
+    if before_state is not None and any(("switched off" in (b.get("skip_reason") or "")) or (b.get("skip_reason") or "").startswith("outside trading") for b in blocked) and not kept:
         ctx.state = before_state      # the strategy forgets the skipped buy, so it never sells what it never held
     res = {"ok": True, "mode": mode, "bar_time": bar_time, "close": close, "signals": signals,
            "blocked": blocked, "state": ctx.state, "position": pos, "logs": buf.getvalue()[-6000:]}
