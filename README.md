@@ -121,6 +121,15 @@ stays available to retry. Deleting a strategy also closes its positions first; i
 Want custom close logic? Define `on_stop(ctx)` in your strategy and return the close signals yourself;
 otherwise the default closes `ctx.state["spread"]`, `ctx.state["contract"]`, or the net `ctx.position`.
 
+## Quote search
+
+The search box in the header (press `/` to jump to it) shows a quote for any US stock or ETF (from Tiger) or crypto
+(`BTC`, `ETH`, `SOLUSDT`… from Binance): last price, change against the previous close (24 h for crypto), open, high,
+low, volume, the day and 52-week ranges, and today's price line. It refreshes every 30 s while open; clicking a price in
+the header tape opens its quote too, and **Use in strategy** puts the symbol (and its data source) in the strategy being
+edited. Quotes are kept 30 s per symbol on the server (`GET /api/quote?symbol=NVDA`), and a stock quote costs two Tiger
+requests, so searching does not use up the candle limit the strategies need.
+
 ## Order records
 
 Every signal is stored as an order: time (MYT), strategy, **entry / exit / reverse**, action, symbol, qty,

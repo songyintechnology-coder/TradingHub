@@ -49,7 +49,7 @@ _load_env(BASE / ".env")
 
 import requests  # noqa: E402
 
-from engine import ALPACA_DATA, REGULAR_HOURS_SOURCES, SOURCES, TIGER_BARS, TF_SECONDS, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
+from engine import ALPACA_DATA, REGULAR_HOURS_SOURCES, SOURCES, TIGER_BARS, TF_SECONDS, fetch_quote, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8090"))
@@ -1077,6 +1077,34 @@ def api_ticker(_h, _b, _q):
     return _ticker_cache["res"] or {"items": [], "errors": ["loading"], "time": now_iso()}
 
 
+_quote_cache: dict = {}
+
+
+def api_quote(_h, _b, q):
+    """Quote for the search box. Kept 30 s per symbol (60 s while the market is closed) so a busy page
+    does not use up the data provider's request limit."""
+    raw = (q.get("symbol") or [""])[0]
+    key = raw.strip().upper()
+    hit = _quote_cache.get(key)
+    if hit and time.time() - hit[0] < (30 if us_regular_hours() else 60):
+        return hit[1]
+    try:
+        res = fetch_quote(raw)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    except Exception as e:
+        msg = str(e)
+        if "429" in msg:
+            msg = "Data rate limit reached (HTTP 429). Try again in a minute."
+        elif "404" in msg or "not found" in msg.lower():
+            msg = f"No prices for {key}. Check the symbol."
+        raise ApiError(502, msg[:300])
+    if len(_quote_cache) > 200:
+        _quote_cache.clear()
+    _quote_cache[key] = (time.time(), res)
+    return res
+
+
 def api_hot(_h, _b, q):
     source = (q.get("source") or ["binance_spot"])[0]
     if source not in ("binance_spot", "binance_futures", "alpaca_crypto"):
@@ -1228,6 +1256,7 @@ ROUTES = [
     ("POST", r"/api/signals/reset", api_signals_reset),
     ("POST", r"/api/signals/restore", api_signals_restore),
     ("GET", r"/api/hot-symbols", api_hot),
+    ("GET", r"/api/quote", api_quote),
     ("GET", r"/api/ticker", api_ticker),
 ]
 

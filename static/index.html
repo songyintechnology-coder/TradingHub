@@ -435,15 +435,17 @@ body.side-collapsed .sitem .ini{display:inline;font-weight:700;font-size:13px;le
 body.side-collapsed .sitem .nm{flex-direction:column;gap:4px}
 
 /* header: logo block spans two rows; clock and chips on top, the price tape gets the full second row */
-header{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;grid-template-rows:58px 40px;column-gap:14px;row-gap:0;padding:0 18px 0 0}
+header{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto auto;grid-template-rows:58px 40px;column-gap:14px;row-gap:0;padding:0 18px 0 0}
 header>.brand{grid-row:1/3;grid-column:1}
-header>.clockwrap{grid-row:1;grid-column:3}
-header>#hdrChips{grid-row:1;grid-column:4;align-self:center;flex-wrap:nowrap}
-header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
+header>.qwrap{grid-row:1;grid-column:3;align-self:center}
+header>.clockwrap{grid-row:1;grid-column:4}
+header>#hdrChips{grid-row:1;grid-column:5;align-self:center;flex-wrap:nowrap}
+header>#tokenBtn{grid-row:1;grid-column:6;align-self:center}
 .layout{min-height:calc(100vh - 99px)}
 .tape{grid-row:2;grid-column:2/-1;margin-right:-18px;border-top:1px solid var(--line);min-width:0;overflow:hidden;align-self:stretch;display:flex;align-items:center;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
 .tape-track{display:flex;width:max-content}
+.tk[data-sym]{cursor:pointer}
 .tape-track.moving{animation:tape 60s linear infinite}
 .tape:hover .tape-track{animation-play-state:paused}
 .tape-run{display:flex;gap:26px;padding-right:26px}
@@ -459,6 +461,36 @@ header>#tokenBtn{grid-row:1;grid-column:5;align-self:center}
 .tk.stale{opacity:.55}
 
 .clockwrap{position:relative;flex:none}
+.qwrap{position:relative;flex:none}
+.qsearch{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line2);border-radius:999px;padding:0 8px 0 12px;height:36px;width:230px;transition:border-color .15s,box-shadow .15s}
+.qsearch:focus-within{border-color:#121212;box-shadow:0 0 0 3px #12121214}
+.qsearch svg{width:16px;height:16px;color:var(--muted);flex:none}
+.qsearch input{border:0;outline:0;background:transparent;padding:0;height:100%;flex:1;min-width:0;font:inherit;font-size:13.5px;box-shadow:none;text-transform:uppercase}
+.qsearch input::placeholder{text-transform:none;color:var(--dim)}
+.qsearch input::-webkit-search-cancel-button{display:none}
+.qsearch kbd{font:11px var(--mono);color:var(--dim);border:1px solid var(--line2);border-radius:5px;padding:0 5px;line-height:17px}
+.qsearch:focus-within kbd{display:none}
+.qpop{position:absolute;right:0;top:calc(100% + 10px);width:460px;max-width:calc(100vw - 24px);background:#fff;border-radius:18px;box-shadow:0 18px 50px #0003,0 0 0 1px #0000000d;padding:16px;z-index:61;display:grid;gap:12px;color:var(--text)}
+.q-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.q-chips small{color:var(--dim);font-size:11.5px;margin-right:2px}
+.q-chip{border:1px solid var(--line2);background:#fff;border-radius:999px;padding:3px 10px;font:12.5px var(--mono);cursor:pointer;color:var(--text)}
+.q-chip:hover{border-color:#121212}
+.q-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.q-sym{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.q-kind{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line2);border-radius:999px;padding:1px 8px}
+.q-px{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.q-px b{font:600 30px var(--mono);letter-spacing:-.02em}
+.q-px .up,.q-grid .up{color:var(--up)}.q-px .dn,.q-grid .dn{color:var(--down)}.q-px em{font-style:normal;font:500 15px var(--mono)}
+.q-as{font-size:12px;color:var(--muted)}
+.q-chart{height:130px;border-radius:10px;overflow:hidden;background:var(--panel2,#f6f5f1)}
+.q-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px}
+.q-grid div{display:flex;flex-direction:column;gap:1px}.q-grid span{font-size:11.5px;color:var(--muted)}.q-grid b{font:500 14px var(--mono)}
+.q-rng{display:grid;gap:4px}.q-rng .bar{position:relative;height:6px;border-radius:3px;background:linear-gradient(90deg,#f1d4d0,#e9e6dd,#cfe8d6)}
+.q-rng .bar i{position:absolute;top:-3px;width:3px;height:12px;border-radius:2px;background:#121212;transform:translateX(-50%)}
+.q-rng .ends{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted)}
+.q-rng .lab{font-size:11.5px;color:var(--muted)}
+.q-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}.q-foot .hint{margin:0 auto 0 0;font-size:11.5px}
+.q-err{color:var(--down);font-size:13.5px}
+.q-load{color:var(--muted);font-size:13.5px}
 .clockbtn{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line2);border-radius:999px;padding:4px 6px 4px 12px;cursor:pointer;font:inherit;color:var(--text)}
 .clockbtn:hover,.clockbtn[aria-expanded="true"]{border-color:#121212}
 .clockbtn:focus-visible{outline:none;box-shadow:0 0 0 3px #ffe10088}
@@ -652,6 +684,10 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
   .ck-d{font-size:12px;margin-right:2px}
   .ck-pill{padding:3px 8px}
   .clockpop{position:fixed;left:10px;right:10px;top:104px;width:auto;max-height:calc(100vh - 120px);overflow:auto;padding:12px}
+  .qwrap{order:2;flex:1 0 100%;padding:8px 10px 0}
+  .qsearch{width:100%}.qsearch kbd{display:none}
+  .qpop{position:fixed;left:10px;right:10px;top:150px;width:auto;max-height:calc(100vh - 166px);overflow:auto;padding:12px}
+  .q-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cp-c b{font-size:18px}
   .cp-ev{font-size:12px}
   .cp-ev td:nth-child(3){display:none}
@@ -683,6 +719,14 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
     </div>
   </div>
   <div class="tape" id="tape" aria-label="Market prices"><div class="tape-track" id="tapeTrack"><span class="tk dim">Loading prices…</span></div></div>
+  <div class="qwrap" id="qWrap">
+    <form class="qsearch" id="qForm" role="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input id="qIn" type="search" placeholder="Quote: NVDA, SPY, BTC" aria-label="Search a stock or crypto to see its quote" spellcheck="false" maxlength="15">
+      <kbd>/</kbd>
+    </form>
+    <div class="qpop" id="qPop" role="dialog" aria-label="Quote" hidden></div>
+  </div>
   <div class="clockwrap">
     <button class="clockbtn" id="clock" type="button" aria-haspopup="dialog" aria-expanded="false" title="Market clock"></button>
     <div class="clockpop" id="clockPop" role="dialog" aria-label="Market clock" hidden></div>
@@ -2433,6 +2477,95 @@ function toggleClockPop(show){
   pop.hidden = !show; $('#clock').setAttribute('aria-expanded', show);
   if (show) renderClockPop();
 }
+// ---- quote search ----
+let Q_SYM = null, Q_TIMER = null, Q_CHART = null, Q_LAST = null;
+const qRecent = () => { try { return JSON.parse(localStorage.getItem('th_quotes') || '[]'); } catch(e) { return []; } };
+function qRemember(sym){ try { localStorage.setItem('th_quotes', JSON.stringify([sym, ...qRecent().filter(x => x !== sym)].slice(0, 8))); } catch(e) {} }
+const qNum = v => v === null || v === undefined ? '–' : (+v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2});
+const qVol = v => v === null || v === undefined ? '–' : v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(Math.round(v));
+function qChips(){
+  const rec = qRecent(), tape = ((LAST_TICKER && LAST_TICKER.items) || []).map(x => x.symbol);
+  const sugg = [...new Set([...rec, ...tape, 'NVDA', 'AAPL', 'TSLA'])].filter(x => x !== Q_SYM).slice(0, 10);
+  return `<div class="q-chips"><small>${rec.length ? 'Recent / popular' : 'Try'}</small>${sugg.map(x => `<button type="button" class="q-chip" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+}
+function qOpen(show = true){
+  const pop = $('#qPop'); if (pop.hidden === !show) return;
+  pop.hidden = !show;
+  if (show) { if (!Q_SYM) pop.innerHTML = `<div class="q-load">Type a symbol and press Enter: US stocks and ETFs (from Tiger), or crypto like BTC, ETH (from Binance).</div>${qChips()}`; }
+  else { clearInterval(Q_TIMER); Q_TIMER = null; }
+}
+async function qShow(raw, quiet){
+  const sym = String(raw || '').trim().toUpperCase(); if (!sym) return;
+  const pop = $('#qPop'); qOpen(true);
+  if (!quiet) { Q_SYM = sym; pop.innerHTML = `<div class="q-load">Loading ${esc(sym)}…</div>`; }
+  let r; try { r = await api('quote?symbol=' + encodeURIComponent(sym)); }
+  catch(e) { if (Q_SYM !== sym) return; if (!quiet) pop.innerHTML = `<div class="q-err">${esc(e.message || e)}</div>${qChips()}`; return; }
+  if (Q_SYM !== sym) return;      // a newer search took over
+  Q_LAST = r; qRemember(sym); qRender(r);
+  clearInterval(Q_TIMER); Q_TIMER = setInterval(() => { if (!$('#qPop').hidden && !document.hidden) qShow(Q_SYM, true); }, 30000);
+}
+function qRender(r){
+  const pop = $('#qPop'), c = r.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : '';
+  const crypto = r.kind === 'crypto', name = crypto ? r.symbol.replace(/USDT$/, '') : r.symbol;
+  const rng = (lo, hi, v, lab) => lo != null && hi != null && hi > lo ? `<div class="q-rng"><span class="lab">${lab}</span><div class="bar"><i style="left:${Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100))}%"></i></div><div class="ends"><span>${qNum(lo)}</span><span>${qNum(hi)}</span></div></div>` : '';
+  const as = r.time ? `${fmtT(r.time)}` : '';
+  const state = crypto ? 'Binance · 24h change' : `Tiger · ${r.session === 'open' ? 'market open' : r.day && r.today && r.day < r.today ? `market closed · last session ${r.day}` : 'market closed'}`;
+  const canUse = !!$('#f_symbol') && (crypto || (META?.sources || []).some(x => x.id === 'tiger_stock'));
+  pop.innerHTML = `<div class="q-h"><span class="q-sym">${esc(name)}</span><span class="q-kind">${crypto ? 'crypto · ' + esc(r.symbol) : 'stock'}</span></div>
+    <div class="q-px"><b>${qNum(r.last)}</b>${c == null ? '' : `<em class="${dir}">${r.change > 0 ? '+' : ''}${qNum(r.change)} (${c > 0 ? '+' : ''}${c.toFixed(2)}%)</em>`}</div>
+    <div class="q-as">${as ? 'As of ' + esc(as) + ' · ' : ''}${esc(state)}</div>
+    <div class="q-chart" id="qChart"></div>
+    <div class="q-grid">
+      <div><span>Open</span><b>${qNum(r.open)}</b></div><div><span>High</span><b>${qNum(r.high)}</b></div><div><span>Low</span><b>${qNum(r.low)}</b></div>
+      <div><span>${esc(r.prev_label || 'Prev close')}</span><b>${qNum(r.prev)}</b></div><div><span>Volume${crypto ? ' (24h)' : ''}</span><b>${qVol(r.volume)}</b></div><div><span>Change</span><b class="${dir}">${c == null ? '–' : (c > 0 ? '+' : '') + c.toFixed(2) + '%'}</b></div>
+    </div>
+    ${rng(r.low, r.high, r.last, crypto ? '24h range' : 'Day range')}${rng(r.low_52w, r.high_52w, r.last, '52-week range')}
+    <div class="q-foot"><span class="hint">Refreshes every 30 s while open</span>
+      ${canUse ? `<button type="button" class="btn sm" data-quse title="Put ${esc(r.symbol)} in this strategy's Symbol (and its data source); Save to keep it">Use in strategy</button>` : ''}
+      <button type="button" class="btn sm" data-qref>Refresh</button></div>
+    ${qChips()}`;
+  qDrawChart(r);
+}
+function qDrawChart(r){
+  const el = $('#qChart'); if (!el) return;
+  if (Q_CHART) { try { Q_CHART.remove(); } catch(e) {} Q_CHART = null; }
+  if (!window.LightweightCharts || !(r.line || []).length) { el.innerHTML = `<div class="q-load" style="padding:50px 0;text-align:center">${(r.line || []).length ? '' : 'No intraday prices'}</div>`; return; }
+  const col = r.change < 0 ? '#ef5a5a' : '#2fbf86';
+  Q_CHART = LightweightCharts.createChart(el, {height: 130, width: el.clientWidth, layout: {background: {color: 'transparent'}, textColor: '#8a877f', fontSize: 10},
+    grid: {vertLines: {visible: false}, horzLines: {visible: false}}, rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, timeVisible: true, secondsVisible: false},
+    crosshair: {horzLine: {visible: false}}, handleScroll: false, handleScale: false,
+    localization: {timeFormatter: t => new Date(t * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}});
+  const series = Q_CHART.addAreaSeries({lineColor: col, topColor: col + '33', bottomColor: col + '05', lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
+  series.setData(r.line.map(([t, v]) => ({time: t, value: v})));
+  if (r.prev && r.kind !== 'crypto') series.createPriceLine({price: r.prev, color: '#9a978f', lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: 'prev close'});
+  Q_CHART.timeScale().fitContent();
+}
+function qUse(){
+  const r = Q_LAST; if (!r) return;
+  const src = r.kind === 'crypto' ? (/binance/.test($('#f_source').value) ? $('#f_source').value : 'binance_spot') : 'tiger_stock';
+  const before = {sym: $('#f_symbol').value, src: $('#f_source').value};
+  $('#f_source').value = src; $('#f_symbol').value = r.symbol;
+  if (typeof updateSymbolHint === 'function') updateSymbolHint();
+  if (typeof syncSizeFromParams === 'function') syncSizeFromParams();
+  qOpen(false);
+  toast(`Symbol set to ${r.symbol}${before.src !== src ? ' (' + ($('#f_source').selectedOptions[0] || {}).textContent + ')' : ''}. Save to keep it.`, 'good');
+}
+$('#qForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#qIn').value; if (v.trim()) { qShow(v); $('#qIn').select(); } else qOpen(true); });
+$('#qIn').addEventListener('focus', () => qOpen(true));
+$('#qWrap').addEventListener('click', e => {
+  e.stopPropagation();
+  const chip = e.target.closest('[data-q]'); if (chip) { $('#qIn').value = chip.dataset.q; qShow(chip.dataset.q); return; }
+  if (e.target.closest('[data-qref]')) { qShow(Q_SYM); return; }
+  if (e.target.closest('[data-quse]')) qUse();
+});
+document.addEventListener('click', () => qOpen(false));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#qPop').hidden) { qOpen(false); $('#qIn').blur(); }
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.activeElement.closest('.CodeMirror')) { e.preventDefault(); $('#qIn').focus(); $('#qIn').select(); }
+});
+// a price in the header tape opens its quote
+$('#tapeTrack').addEventListener('click', e => { const tk = e.target.closest('.tk[data-sym]'); if (!tk) return; e.stopPropagation(); $('#qIn').value = tk.dataset.sym; qShow(tk.dataset.sym); });
+
 // ---- price tape ----
 const tkFmt = v => v === null || v === undefined ? '–' : v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:2, minimumFractionDigits:2}) : v.toFixed(2);
 let _tapeSig = '', LAST_TICKER = null, LAST_TICKER_AT = 0;
@@ -2442,7 +2575,7 @@ async function loadTicker(){
   const items = r.items || [];
   const html = items.length ? items.map(x => {
     const c = x.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : 'fl';
-    return `<span class="tk${x.stale ? ' stale' : ''}" title="${esc(x.name)} (${esc(x.symbol)})${x.kind === 'stock' ? ' · Tiger · latest close vs previous close' : ' · Binance · 24h change'}${x.stale ? ' · last refresh failed, showing the previous price' : ''}"><b>${esc(x.name === x.symbol ? x.symbol : x.name)}</b>${x.name === x.symbol ? '' : `<i>${esc(x.symbol)}</i>`}<span class="px">${tkFmt(x.last)}</span><em class="${dir}">${c === null || c === undefined ? '' : (c > 0 ? '▲ +' : c < 0 ? '▼ ' : '') + c.toFixed(2) + '%'}</em></span>`;
+    return `<span class="tk${x.stale ? ' stale' : ''}" data-sym="${esc(x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol)}" title="Click for the full quote · ${esc(x.name)} (${esc(x.symbol)})${x.kind === 'stock' ? ' · Tiger · latest close vs previous close' : ' · Binance · 24h change'}${x.stale ? ' · last refresh failed, showing the previous price' : ''}"><b>${esc(x.name === x.symbol ? x.symbol : x.name)}</b>${x.name === x.symbol ? '' : `<i>${esc(x.symbol)}</i>`}<span class="px">${tkFmt(x.last)}</span><em class="${dir}">${c === null || c === undefined ? '' : (c > 0 ? '▲ +' : c < 0 ? '▼ ' : '') + c.toFixed(2) + '%'}</em></span>`;
   }).join('') : `<span class="tk dim" title="${esc((r.errors || []).join(' · '))}">Prices unavailable</span>`;
   if (html === _tapeSig) return;
   _tapeSig = html;

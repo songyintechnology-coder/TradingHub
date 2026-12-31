@@ -318,6 +318,66 @@ def fetch_ticker() -> dict:
     return {"items": items, "errors": errors, "time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
+CRYPTO_BASES = set(FALLBACK_HOT) | {"PEPE", "SHIB", "TRX", "DOT", "LTC", "BCH", "TON", "NEAR", "APT", "ARB", "OP"}
+
+
+def quote_symbol(raw: str):
+    """(symbol, kind) for a search: "btc", "BTCUSDT", "BTC/USD" -> ("BTCUSDT", "crypto"); "nvda" -> ("NVDA", "stock")."""
+    sym = re.sub(r"[^A-Z0-9.]", "", str(raw or "").upper())
+    if not sym or len(sym) > 15:
+        raise ValueError("Type a stock symbol like NVDA, or a crypto like BTC")
+    base = re.sub(r"(USDT|USDC|USD)$", "", sym)
+    if sym.endswith(("USDT", "USDC")) or base in CRYPTO_BASES and base != sym or sym in CRYPTO_BASES:
+        return base + "USDT", "crypto"
+    return sym, "stock"
+
+
+def fetch_quote(raw: str) -> dict:
+    """A quote for the search box: last price, change vs the previous close, today's open / high / low / volume,
+    the 52-week range and today's price line. Stocks from Tiger (2 requests), crypto from Binance (24h figures)."""
+    sym, kind = quote_symbol(raw)
+    if kind == "crypto":
+        t = _get(f"{BINANCE_SPOT}/api/v3/ticker/24hr", {"symbol": sym})
+        line = fetch_binance(sym, "5m", 288)
+        yr = fetch_binance(sym, "1d", 365)
+        last, prev = float(t["lastPrice"]), float(t["lastPrice"]) - float(t["priceChange"])
+        res = {"open": float(t["openPrice"]), "high": float(t["highPrice"]), "low": float(t["lowPrice"]),
+               "volume": float(t["volume"]), "prev_label": "24h ago", "session": "24h", "source": "binance"}
+    else:
+        if not TIGER_BARS:
+            raise RuntimeError("Stock quotes need Tiger (TIGER_BARS_URL is not set)")
+        yr = fetch_tiger(sym, "1d", 260)
+        if yr.empty:
+            raise ValueError(f"No prices for {sym}. Check the symbol (US stocks and ETFs, e.g. NVDA, SPY)")
+        line = fetch_tiger(sym, "5m", 200)
+        today = datetime.now(NY).date()
+        day = yr.index[-1].tz_convert(NY).date()
+        if not line.empty:      # keep only the newest session's candles
+            ld = line.index.tz_convert(NY).date
+            line = line[ld == ld[-1]]
+        live_day = not line.empty and line.index[-1].tz_convert(NY).date() > day
+        if live_day:            # today's daily candle not out yet: build the day from the 5-minute candles
+            last, prev = float(line["close"].iloc[-1]), float(yr["close"].iloc[-1])
+            o, h, l, v = line["open"].iloc[0], line["high"].max(), line["low"].min(), line["volume"].sum()
+        else:
+            last, prev = float(yr["close"].iloc[-1]), float(yr["close"].iloc[-2]) if len(yr) > 1 else None
+            o, h, l, v = yr["open"].iloc[-1], yr["high"].iloc[-1], yr["low"].iloc[-1], yr["volume"].iloc[-1]
+        res = {"open": float(o), "high": float(h), "low": float(l), "volume": float(v), "prev_label": "Prev close",
+               "session": "open" if us_regular_hours() else "closed", "source": "tiger",
+               "day": (line.index[-1].tz_convert(NY).date() if not line.empty else day).isoformat(),
+               "today": today.isoformat()}
+    chg = last - prev if prev else None
+    res.update({
+        "symbol": sym, "kind": kind, "last": last, "prev": prev, "change": chg,
+        "change_pct": chg / prev * 100 if chg is not None else None,
+        "high_52w": float(yr["high"].max()) if not yr.empty else None,
+        "low_52w": float(yr["low"].min()) if not yr.empty else None,
+        "line": [[int(t.timestamp()), float(c)] for t, c in zip(line.index, line["close"])],
+        "time": (line.index[-1] + pd.Timedelta(minutes=5)).isoformat() if not line.empty else None,
+    })
+    return res
+
+
 def hot_symbols(source: str, n: int = 10) -> dict:
     """Top-n cryptos by 24h USDT volume (Binance), shaped for the chosen source."""
     futures = source == "binance_futures"
