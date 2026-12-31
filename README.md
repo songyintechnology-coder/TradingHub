@@ -134,10 +134,12 @@ The strategy's own price also shows under **Symbol**: a chip with the last price
 contract shows its underlying; crypto shows the 24-hour change). It refreshes every minute while the page is open, uses the
 same 30–60 s quote cache as the search, and opens the full quote when clicked.
 
-**Market** in the sidebar (under Trading accounts) shows SPY's price, and opens into a price list: the indexes from the
-price tape (no extra data requests), **Your strategies** (each strategy's stock or crypto not already listed; an option
-contract counts as its underlying) and a **Watchlist** you add symbols to (AAPL, ETH, SOL…; kept in this browser). Click a
-row for the full quote. While it is open, the extra symbols refresh every minute through the cached quote endpoint.
+The sidebar is **Market**, **Strategies** and **Settings**. **Market** opens a page of its own (the address ends in
+`#market`, so a reload stays there): a price list with the indexes from the price tape, **Your strategies** (each
+strategy's stock or crypto not already listed; an option contract counts as its underlying) and a **Watchlist** kept in
+this browser, next to a detail panel with the chart, day and 52-week ranges and the strategies that use the symbol. Search
+any stock or crypto at the top, then **Add to watchlist**. Clicking a strategy, or the Strategies heading, goes back to the
+editor. **Settings** opens into **Fees** and **Trading accounts**.
 
 ## Order records
 
