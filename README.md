@@ -143,7 +143,9 @@ The sidebar is **Market**, **Strategies** and **Settings**. **Market** opens a p
 strategy's stock or crypto not already listed; an option contract counts as its underlying) and a **Watchlist** kept in
 this browser, next to a detail panel with the chart, day and 52-week ranges and the strategies that use the symbol. Search
 any stock or crypto at the top, then **Add to watchlist**. Clicking a strategy, or the Strategies heading, goes back to the
-editor. **Settings** opens into **Fees** and **Trading accounts**.
+editor. Under them, **Headlines** lists the latest news (Benzinga, through the Alpaca news feed and the
+server's Alpaca keys; kept 5 minutes on the server): **Your symbols**, **All market**, or one symbol (each strategy
+symbol, plus the one you are looking at). Headlines open the article in a new tab. **Settings** opens into **Fees** and **Trading accounts**.
 
 ## Order records
 

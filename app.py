@@ -49,7 +49,7 @@ _load_env(BASE / ".env")
 
 import requests  # noqa: E402
 
-from engine import ALPACA_DATA, REGULAR_HOURS_SOURCES, SOURCES, TIGER_BARS, TF_SECONDS, fetch_quote, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
+from engine import ALPACA_DATA, REGULAR_HOURS_SOURCES, SOURCES, TIGER_BARS, TF_SECONDS, fetch_news, fetch_quote, fetch_ticker, hot_symbols, us_regular_hours  # noqa: E402
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8090"))
@@ -1105,6 +1105,31 @@ def api_quote(_h, _b, q):
     return res
 
 
+_news_cache: dict = {}
+
+
+def api_news(_h, _b, q):
+    """Headlines for the Market page: ?symbols=NVDA,TQQQ (empty = all market news). Kept 5 minutes per list."""
+    raw = (q.get("symbols") or [""])[0]
+    syms = sorted({x.strip().upper() for x in raw.split(",") if x.strip()})[:20]
+    key = ",".join(syms)
+    hit = _news_cache.get(key)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    try:
+        items = fetch_news(syms, 30)
+    except Exception as e:
+        msg = str(e)
+        if "429" in msg:
+            msg = "News rate limit reached (HTTP 429). Try again in a minute."
+        raise ApiError(502, msg[:300])
+    res = {"symbols": syms, "items": items, "fetched_at": now_iso()}
+    if len(_news_cache) > 100:
+        _news_cache.clear()
+    _news_cache[key] = (time.time(), res)
+    return res
+
+
 def api_hot(_h, _b, q):
     source = (q.get("source") or ["binance_spot"])[0]
     if source not in ("binance_spot", "binance_futures", "alpaca_crypto"):
@@ -1257,6 +1282,7 @@ ROUTES = [
     ("POST", r"/api/signals/restore", api_signals_restore),
     ("GET", r"/api/hot-symbols", api_hot),
     ("GET", r"/api/quote", api_quote),
+    ("GET", r"/api/news", api_news),
     ("GET", r"/api/ticker", api_ticker),
 ]
 

@@ -646,7 +646,19 @@ body.view-market main > :not(#mktPage){display:none!important}
 .mp-chart{height:260px;margin:12px 0}.mp-detail .q-rng{margin-top:14px}.mp-detail .q-grid{margin-top:4px}
 .mp-users{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 6px;font-size:12.5px;color:var(--muted)}
 .chipbtn{border:1px solid var(--line2);background:#fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer}.chipbtn:hover{border-color:var(--text)}
-@media (max-width:900px){.mp-body{grid-template-columns:1fr}}
+.mp-news{padding-bottom:8px!important}
+.mn-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.mn-head h3{margin:0;font-size:17px}.mn-head small{margin-left:auto;color:var(--dim);font-size:11.5px}
+.mn-chips{display:flex;gap:6px;flex-wrap:wrap}
+.mn-chip{border:1px solid var(--line2);background:#fff;border-radius:999px;padding:4px 12px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--muted)}
+.mn-chip:hover{border-color:var(--text);color:var(--text)}.mn-chip.on{background:var(--text);border-color:var(--text);color:#fff}
+.mn-list{display:flex;flex-direction:column}
+.mn-it{display:grid;grid-template-columns:88px minmax(0,1fr);gap:14px;padding:12px 4px;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+.mn-it:first-child{border-top:0}.mn-it:hover b{text-decoration:underline}
+.mn-it img,.mn-noimg{width:88px;height:60px;border-radius:10px;object-fit:cover;background:#eceae4}
+.mn-tx{display:flex;flex-direction:column;gap:3px;min-width:0}.mn-tx b{font-size:14.5px;font-weight:600;line-height:1.35}
+.mn-sum{font-size:12.5px;color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mn-meta{font-size:11.5px;color:var(--dim)}.mn-meta i{font-style:normal;font:500 11px var(--mono);background:#f1efe9;border-radius:5px;padding:0 5px}
+@media (max-width:900px){.mp-body{grid-template-columns:1fr}.mn-it{grid-template-columns:64px minmax(0,1fr)}.mn-it img,.mn-noimg{width:64px;height:46px}}
 body.side-collapsed .side-link{justify-content:center;padding:8px 0}
 body.side-collapsed .side-link .sl-t,body.side-collapsed .side-link .sl-go{display:none}
 body.side-collapsed aside .slist[hidden]{display:flex!important}
@@ -846,6 +858,10 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
     <div class="mp-body">
       <div class="mp-lists card" id="mpLists"></div>
       <div class="mp-detail card" id="mpDetail"><div class="q-load">Pick a symbol</div></div>
+    </div>
+    <div class="card mp-news" id="mpNews">
+      <div class="mn-head"><h3>Headlines</h3><div class="mn-chips" id="mnChips" role="tablist" aria-label="Headlines for"></div><small id="mnAt"></small></div>
+      <div class="mn-list" id="mnList"><div class="q-load">Loading headlines…</div></div>
     </div>
   </section>
   <section class="card" id="statusCard">
@@ -2889,6 +2905,7 @@ async function mktSelect(sym, quiet){
   catch(e) { if (MKT.sel === sym && !quiet) el.innerHTML = `<div class="q-err">${esc(e.message || e)}</div>`; return; }
   if (MKT.sel !== sym) return;
   MKT.detail = r;
+  if (MKT.open && !$('#mnChips').querySelector(`[data-ntab="${CSS.escape(sym)}"]`)) loadNews();
   const c = r.change_pct, dir = c > 0 ? 'up' : c < 0 ? 'dn' : '', crypto = r.kind === 'crypto', name = crypto ? r.symbol.replace(/USDT$/, '') : r.symbol;
   const inWatch = mktWatch().includes(sym), tape = (LAST_TICKER?.items || []).some(x => (x.kind === 'crypto' ? x.symbol + 'USDT' : x.symbol) === sym);
   const state = crypto ? 'Binance · 24h change' : `Tiger · ${r.session === 'open' ? 'market open' : r.day && r.today && r.day < r.today ? `market closed · last session ${r.day}` : 'market closed'}`;
@@ -2921,16 +2938,45 @@ function mktChart(r){
   if (r.prev && r.kind !== 'crypto') series.createPriceLine({price: r.prev, color: '#9a978f', lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: 'prev close'});
   MKT.chart.timeScale().fitContent();
 }
+// headlines (Alpaca / Benzinga news through /api/news, cached 5 min on the server)
+const NEWS = {tab: 'yours', timer: null, last: {}};
+const agoTxt = t => { const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+function newsTabs(){
+  const yours = [...new Set((LIST || []).filter(s => s.source !== 'demo' && s.symbol).map(s => mktKey(s.symbol)))];
+  const tabs = [{k: 'yours', label: 'Your symbols', syms: yours}, {k: 'market', label: 'All market', syms: []}];
+  for (const sym of yours) tabs.push({k: sym, label: sym.replace(/USDT$/, ''), syms: [sym]});
+  if (MKT.sel && !yours.includes(MKT.sel)) tabs.push({k: MKT.sel, label: MKT.sel.replace(/USDT$/, ''), syms: [MKT.sel]});
+  if (!yours.length) tabs.shift();
+  return tabs;
+}
+async function loadNews(force){
+  const tabs = newsTabs(); if (!tabs.some(t => t.k === NEWS.tab)) NEWS.tab = tabs[0].k;
+  const t = tabs.find(x => x.k === NEWS.tab);
+  $('#mnChips').innerHTML = tabs.map(x => `<button type="button" role="tab" class="mn-chip${x.k === NEWS.tab ? ' on' : ''}" aria-selected="${x.k === NEWS.tab}" data-ntab="${esc(x.k)}">${esc(x.label)}</button>`).join('');
+  const key = t.syms.join(','), el = $('#mnList');
+  if (!NEWS.last[key] || force === 'tab') el.innerHTML = '<div class="q-load">Loading headlines…</div>';
+  let r; try { r = await api('news?symbols=' + encodeURIComponent(key)); }
+  catch(e) { if (NEWS.tab === t.k) el.innerHTML = `<div class="q-err">${esc(e.message || e)}</div>`; return; }
+  if (NEWS.tab !== t.k) return;
+  NEWS.last[key] = r;
+  $('#mnAt').textContent = 'Benzinga via Alpaca · updated ' + new Date(r.fetched_at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+  el.innerHTML = (r.items || []).length ? r.items.slice(0, 20).map(n => `<a class="mn-it" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">
+      ${n.thumb ? `<img src="${esc(n.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=&quot;mn-noimg&quot;></span>'">` : '<span class="mn-noimg"></span>'}
+      <span class="mn-tx"><b>${esc(n.headline)}</b>${n.summary ? `<span class="mn-sum">${esc(n.summary)}</span>` : ''}
+      <span class="mn-meta"><span title="${esc(fmtT(n.time))}">${esc(agoTxt(n.time))}</span>${n.source ? ' · ' + esc(n.source) : ''}${(n.symbols || []).length ? ' · ' + n.symbols.slice(0, 5).map(x => `<i>${esc(x)}</i>`).join(' ') : ''}</span></span></a>`).join('')
+    : `<div class="q-load">No recent headlines${t.syms.length ? ' for ' + esc(t.label) : ''}.</div>`;
+}
 // views: the Market page or the strategy editor
 function showView(v, noHash){
   const mk = v === 'market';
   document.body.classList.toggle('view-market', mk); $('#mktPage').hidden = !mk; $('#sideMkt').classList.toggle('on', mk);
-  MKT.open = mk; clearInterval(MKT.timer); clearInterval(MKT.dtimer);
+  MKT.open = mk; clearInterval(MKT.timer); clearInterval(MKT.dtimer); clearInterval(NEWS.timer);
   if (!noHash) history.replaceState(null, '', mk ? '#market' : location.pathname + location.search);
   if (!mk) return;
   renderMarket(); mktLoadQuotes(); if (!MKT.sel) mktSelect('SPY'); else mktSelect(MKT.sel, true);
   MKT.timer = setInterval(() => { if (!document.hidden) mktLoadQuotes(); }, 60000);
   MKT.dtimer = setInterval(() => { if (!document.hidden && MKT.sel) mktSelect(MKT.sel, true); }, 30000);
+  loadNews(); NEWS.timer = setInterval(() => { if (!document.hidden) loadNews(); }, 300000);
   scrollTo(0, 0);
 }
 // the price tape: only the symbols your strategies trade, standing still
@@ -3871,6 +3917,7 @@ $('#mpDetail').addEventListener('click', e => {
   if (e.target.closest('[data-mref]')) { mktSelect(MKT.sel, true); return; }
   const o = e.target.closest('[data-open]'); if (o) { select(+o.dataset.open); }
 });
+$('#mnChips').addEventListener('click', e => { const b = e.target.closest('[data-ntab]'); if (b && b.dataset.ntab !== NEWS.tab) { NEWS.tab = b.dataset.ntab; loadNews('tab'); } });
 $('#mpForm').addEventListener('submit', e => {
   e.preventDefault(); let sym = $('#mpIn').value.trim().toUpperCase().replace(/[\s/]/g, ''); if (!sym) return;
   if (MKT_CRYPTO.test(sym)) sym += 'USDT';

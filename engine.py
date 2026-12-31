@@ -321,6 +321,33 @@ def fetch_ticker() -> dict:
 CRYPTO_BASES = set(FALLBACK_HOT) | {"PEPE", "SHIB", "TRX", "DOT", "LTC", "BCH", "TON", "NEAR", "APT", "ARB", "OP"}
 
 
+def fetch_news(symbols=None, limit: int = 30) -> list[dict]:
+    """Latest headlines from Alpaca's news feed (Benzinga), newest first. symbols: list like ["NVDA", "BTCUSDT"]
+    (crypto pairs are asked for as BTCUSD); none = all market news."""
+    hdr = _alpaca_headers()
+    if not hdr:
+        raise RuntimeError("Headlines need the Alpaca keys (ALPACA_KEY_ID / ALPACA_SECRET_KEY)")
+    want = []
+    for sym in symbols or []:
+        v = str(sym).upper().replace(" ", "").replace("/", "")
+        v = re.sub(r"USDT$|USDC$", "USD", v)
+        if re.fullmatch(r"[A-Z.]{1,10}", v) and v not in want:
+            want.append(v)
+    p = {"limit": max(1, min(int(limit), 50)), "sort": "desc", "include_content": "false"}
+    if want:
+        p["symbols"] = ",".join(want[:20])
+    rows = _get(f"{ALPACA_DATA}/v1beta1/news", p, hdr).get("news") or []
+    out = []
+    for n in rows:
+        imgs = n.get("images") or []
+        thumb = next((i.get("url") for i in imgs if i.get("size") == "thumb"), None) or (imgs[0].get("url") if imgs else None)
+        out.append({"id": n.get("id"), "headline": (n.get("headline") or "").strip(), "summary": (n.get("summary") or "").strip()[:400],
+                    "url": n.get("url"), "source": n.get("source") or "", "author": n.get("author") or "",
+                    "time": n.get("created_at"), "symbols": [re.sub(r"USD$", "", x) if x.endswith("USD") and len(x) > 5 else x
+                                                              for x in (n.get("symbols") or [])][:8], "thumb": thumb})
+    return [x for x in out if x["headline"] and x["url"]]
+
+
 def quote_symbol(raw: str):
     """(symbol, kind) for a search: "btc", "BTCUSDT", "BTC/USD" -> ("BTCUSDT", "crypto"); "nvda" -> ("NVDA", "stock")."""
     sym = re.sub(r"[^A-Z0-9.]", "", str(raw or "").upper())
