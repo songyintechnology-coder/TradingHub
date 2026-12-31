@@ -323,14 +323,15 @@ CRYPTO_BASES = set(FALLBACK_HOT) | {"PEPE", "SHIB", "TRX", "DOT", "LTC", "BCH", 
 
 def fetch_news(symbols=None, limit: int = 30) -> list[dict]:
     """Latest headlines from Alpaca's news feed (Benzinga), newest first. symbols: list like ["NVDA", "BTCUSDT"]
-    (crypto pairs are asked for as BTCUSD); none = all market news."""
+    (crypto pairs are asked for by the coin, BTC); none = all market news."""
     hdr = _alpaca_headers()
     if not hdr:
         raise RuntimeError("Headlines need the Alpaca keys (ALPACA_KEY_ID / ALPACA_SECRET_KEY)")
     want = []
     for sym in symbols or []:
         v = str(sym).upper().replace(" ", "").replace("/", "")
-        v = re.sub(r"USDT$|USDC$", "USD", v)
+        if re.search(r"(USDT|USDC)$", v) or (v.endswith("USD") and len(v) > 5):
+            v = re.sub(r"(USDT|USDC|USD)$", "", v)          # Alpaca tags crypto news with the coin: BTC, ETH
         if re.fullmatch(r"[A-Z.]{1,10}", v) and v not in want:
             want.append(v)
     p = {"limit": max(1, min(int(limit), 50)), "sort": "desc", "include_content": "false"}
