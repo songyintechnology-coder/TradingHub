@@ -210,6 +210,13 @@ hub then skips that side's buys (recorded as skipped in Order records) and the s
 sends a sell for a contract it never held. Exits of trades already open always go out. Works for any script, without
 changing its code; the side is read from the order's `option_type`, its contract symbol, or the auto-picked contract.
 
+**Trading hours** (every strategy, under the order size): pick *All hours*, *Regular 9:30 AM – 4:00 PM*, *Skip the
+first 30 min*, *Stop 30 min before close*, *10:00 AM – 3:30 PM* or *Custom* (any From / To in New York time; a
+window that ends before it starts runs overnight). It is saved in Params as `trade_start` / `trade_end`. A buy on a
+candle that closes outside the window is skipped (shown as skipped in Order records, also in Replay); sells and
+closes always go out, so an open trade can still exit. Tiger stock candles only come in regular hours, so a window
+can narrow those hours but not add pre-market or after-hours trading.
+
 ## Rules and parameters from the script
 
 The Strategy card reads the code and shows two panels, updated as the code changes:

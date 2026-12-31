@@ -1172,13 +1172,46 @@ def option_side(sig: dict, job: dict):
     return None
 
 
-def side_blocked(pos: float, sig: dict, job: dict, off: set):
-    """A buy that opens or adds to a call / put position while that side is switched off: the skip note, else None.
-    Exits are never blocked; spreads (legs) are left alone."""
-    if not off or sig.get("legs") or sig.get("action") in FLAT:
+_HM = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def trading_hours(job: dict):
+    """Params trade_start / trade_end ("HH:MM", New York time): the window new entries are allowed in, or None.
+    A window that ends before it starts runs over midnight (e.g. 20:00-04:00)."""
+    p = job.get("params") or {}
+    a, b = str(p.get("trade_start") or "").strip(), str(p.get("trade_end") or "").strip()
+    ma, mb = _HM.match(a), _HM.match(b)
+    if not (ma or mb):
+        return None
+    return (int(ma[1]) * 60 + int(ma[2])) if ma else 0, (int(mb[1]) * 60 + int(mb[2])) if mb else 24 * 60
+
+
+def hours_note(job: dict, bar_time, timeframe: str = None):
+    """The skip note when this candle closes outside the strategy's trading hours, else None."""
+    w = trading_hours(job)
+    if not w or bar_time is None:
+        return None
+    t = (pd.Timestamp(bar_time) + pd.Timedelta(seconds=TF_SECONDS.get(timeframe or job.get("timeframe"), 0))).tz_convert(NY)
+    m, (a, b) = t.hour * 60 + t.minute, w
+    inside = a <= m <= b if a <= b else (m >= a or m <= b)
+    if inside:
+        return None
+    f = lambda x: f"{x // 60:02d}:{x % 60:02d}"
+    return f"outside trading hours {f(a)}–{f(b) if b < 1440 else '24:00'} New York ({t:%H:%M}) — entry skipped"
+
+
+def side_blocked(pos: float, sig: dict, job: dict, off: set, hours: str = None):
+    """A buy that opens or adds to a position while its option side is switched off, or outside the strategy's
+    trading hours (hours: the note from hours_note): the skip note, else None. Exits are never blocked;
+    the side switches leave spreads (legs) alone, the trading hours do not."""
+    if (not off and not hours) or sig.get("action") in FLAT:
         return None
     after = apply_position(pos, sig)
     if not (sig.get("action") == "open" or (abs(after) > abs(pos) + 1e-12 and (pos == 0 or after * pos > 0))):
+        return None
+    if hours:
+        return hours
+    if sig.get("legs"):
         return None
     side = option_side(sig, job)
     if side in off:
@@ -1315,15 +1348,17 @@ def execute(job: dict) -> dict:
         cash, own_pos = 0.0, 0.0
         mult = 100 if job.get("contract") else 1
         off = side_switches(job)
+        win = trading_hours(job)
         try:
             with contextlib.redirect_stdout(buf):
                 for i in range(warm, len(df)):
                     sub = df.iloc[: i + 1].copy()
-                    before_state = json.loads(json.dumps(state, default=str)) if off else None
+                    hrs = hours_note(job, sub.index[-1]) if win else None
+                    before_state = json.loads(json.dumps(state, default=str)) if off or hrs else None
                     ctx = Ctx(job, sub, state, pos, replay=True, cache=cache)
                     side_skip = False
                     for s in normalize(fn(sub, ctx), ctx):
-                        if side_blocked(pos, s, job, off):
+                        if side_blocked(pos, s, job, off, hrs):
                             side_skip = True
                             continue
                         s = cap_order(pos, s, cap)
@@ -1362,7 +1397,8 @@ def execute(job: dict) -> dict:
     state = dict(job.get("state") or {})
     pos = float(job.get("position") or 0)
     off = side_switches(job)
-    before_state = json.loads(json.dumps(state, default=str)) if off else None
+    hrs = hours_note(job, df.index[-1]) if len(df) else None
+    before_state = json.loads(json.dumps(state, default=str)) if off or hrs else None
     ctx = Ctx(job, df, state, pos)
     try:
         with contextlib.redirect_stdout(buf):
@@ -1373,7 +1409,7 @@ def execute(job: dict) -> dict:
                 "bars": _bars(df.tail(500)) if mode == "test" else None}
     kept, blocked = [], []
     for s in signals:
-        note = side_blocked(pos, s, job, off)
+        note = side_blocked(pos, s, job, off, hrs)
         if note:
             blocked.append({**s, "skip_reason": note, "reason": f'{s["reason"]} · {note}' if s.get("reason") else note})
             continue
@@ -1398,7 +1434,7 @@ def execute(job: dict) -> dict:
         s["position_after"] = pos
         kept.append(s)
     signals = kept
-    if before_state is not None and any("switched off" in (b.get("skip_reason") or "") for b in blocked) and not kept:
+    if before_state is not None and any(("switched off" in (b.get("skip_reason") or "")) or (b.get("skip_reason") or "").startswith("outside trading hours") for b in blocked) and not kept:
         ctx.state = before_state      # the strategy forgets the skipped buy, so it never sells what it never held
     res = {"ok": True, "mode": mode, "bar_time": bar_time, "close": close, "signals": signals,
            "blocked": blocked, "state": ctx.state, "position": pos, "logs": buf.getvalue()[-6000:]}

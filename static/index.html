@@ -109,7 +109,10 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .rules-b .rw.in{background:#dff5ea;color:#13734a}.rules-b .rw.out{background:#fde4e1;color:#b3261e}.rules-b .rw.nt{background:#eceae4;color:#55524b}
 .pbox{margin:2px 0 6px}
 .sides{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:2px 0 14px}.sides .fees-h{margin:0}
-.sides .toggle span small{color:var(--dim);font-size:11.5px}.sides-h{color:var(--dim);font-size:12px}
+.sides .toggle span small{color:var(--dim);font-size:11.5px}
+.hrs select{width:auto;max-width:100%}
+.hrs select,.hrs input[type=time]{width:auto;border:1px solid var(--line2);border-radius:8px;padding:5px 8px;font:inherit;font-size:13px;background:#fff}
+.hrs-c{display:inline-flex;align-items:center;gap:6px;color:var(--dim)}.sides-h{color:var(--dim);font-size:12px}
 .src-note{margin:-2px 0 12px;padding:9px 13px;border-radius:12px;background:#eef4fb;color:#2c4a6b;font-size:12.5px;line-height:1.5;border:1px solid #d6e3f2}
 .src-note.warn{background:#fdf3dc;color:#7a5600;border-color:#f0dca6}
 .src-note code{font-size:11.5px}
@@ -939,6 +942,19 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <label class="toggle mini" title="Params allow_calls: off = the hub skips buys of calls (long); exits still go out"><input type="checkbox" id="f_allow_calls" data-side="allow_calls"><span class="sw"></span><span>Buy calls <small>(long)</small></span></label>
       <label class="toggle mini" title="Params allow_puts: off = the hub skips buys of puts; exits still go out"><input type="checkbox" id="f_allow_puts" data-side="allow_puts"><span class="sw"></span><span>Buy puts</span></label>
       <small class="sides-h" id="sidesHint"></small>
+    </div>
+    <div class="sides hrs" id="hrsWrap">
+      <span class="fees-h">Trading hours</span>
+      <select id="f_hrs" aria-label="Trading hours">
+        <option value="">All hours (no limit)</option>
+        <option value="09:30-16:00">Regular 9:30 AM – 4:00 PM</option>
+        <option value="10:00-16:00">Skip the first 30 min (10:00 – 4:00)</option>
+        <option value="09:30-15:30">Stop 30 min before close (9:30 – 3:30)</option>
+        <option value="10:00-15:30">10:00 AM – 3:30 PM</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <span class="hrs-c" id="hrsCustom" hidden><input type="time" id="f_hrs_a" aria-label="From (New York time)"> – <input type="time" id="f_hrs_b" aria-label="To (New York time)"></span>
+      <small class="sides-h" id="hrsHint"></small>
     </div>
     <div class="fees-h">Take profit / Stop loss <small>(% from the buy price; empty = the code's own default; 0 = exit when the price is back at the buy price)</small></div>
     <div class="tpsl">
@@ -1827,7 +1843,28 @@ function writeSide(el){
   if (el.checked) delete p[el.dataset.side]; else p[el.dataset.side] = false;
   $('#f_params').value = JSON.stringify(p, null, 2); renderSides();
 }
-function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); optSourceNote(); renderSides(); } catch(e) { console.error(e); } }
+// Trading hours: Params trade_start / trade_end (New York time). New entries outside them are skipped; exits always go out.
+const HM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/; let HRS_CUSTOM = false;
+const hm12 = v => { const [h, m] = v.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+function renderHours(){
+  const p = readParamsSafe() || {}, a = String(p.trade_start || '').trim(), b = String(p.trade_end || '').trim();
+  const okA = HM_RE.test(a), okB = HM_RE.test(b), pad = v => v.replace(/^(\d):/, '0$1:');
+  const val = okA || okB ? `${okA ? pad(a) : '00:00'}-${okB ? pad(b) : '24:00'}` : '';
+  const sel = $('#f_hrs'), preset = [...sel.options].some(o => o.value === val && o.value !== 'custom');
+  sel.value = val === '' ? (HRS_CUSTOM ? 'custom' : '') : preset && !HRS_CUSTOM ? val : 'custom';
+  const custom = sel.value === 'custom'; $('#hrsCustom').hidden = !custom;
+  if (custom) { if (document.activeElement !== $('#f_hrs_a')) $('#f_hrs_a').value = okA ? pad(a) : ''; if (document.activeElement !== $('#f_hrs_b')) $('#f_hrs_b').value = okB ? pad(b) : ''; }
+  const crypto = /binance/.test($('#f_source').value);
+  $('#hrsHint').textContent = !val ? (crypto ? 'Entries any time, 24/7.' : 'Entries whenever there is a new candle.')
+    : `New buys only ${okA ? 'from ' + hm12(pad(a)) : ''}${okA && okB ? ' to ' : ''}${okB ? (okA ? '' : 'until ') + hm12(pad(b)) : ''} New York time${okA && okB && pad(b) < pad(a) ? ' (overnight)' : ''}. Outside it they show as skipped; exits always go out.`;
+}
+function writeHours(a, b){
+  const p = readParamsSafe(); if (!p) { toast('Params is not valid JSON', 'bad'); renderHours(); return; }
+  if (a) p.trade_start = a; else delete p.trade_start;
+  if (b) p.trade_end = b; else delete p.trade_end;
+  $('#f_params').value = JSON.stringify(p, null, 2); renderHours();
+}
+function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); optSourceNote(); renderSides(); renderHours(); } catch(e) { console.error(e); } }
 function refreshTpsl(){
   const code = editor.get(), params = readParamsSafe() || {};
   TPSL = {tp: findRiskKey(TP_KEYS, code, params), sl: findRiskKey(SL_KEYS, code, params)};
@@ -2363,7 +2400,7 @@ async function loadList(){
 function select(id, keepView){
   const s = LIST.find(x => x.id === id); if (!s) return;
   if (MKT.open && !keepView) showView('strategies');
-  CUR = id; fillForm(s); syncBuilderFromStrategy(s); loadList(); loadHistory();
+  CUR = id; HRS_CUSTOM = false; fillForm(s); syncBuilderFromStrategy(s); loadList(); loadHistory();
 }
 function newDraft(ex, keepView){
   if (MKT.open && !keepView) showView('strategies');
@@ -3908,6 +3945,10 @@ $('#f_maxlots').addEventListener('input', writeMaxLots);
 $('#f_maxq').addEventListener('input', writeMaxQ);
 $('#f_maxpos').addEventListener('input', writeMaxPos);
 $('#sidesWrap').addEventListener('change', e => { if (e.target.dataset.side) writeSide(e.target); });
+$('#f_hrs').addEventListener('change', e => { const v = e.target.value; HRS_CUSTOM = v === 'custom';
+  if (v === 'custom') { const p = readParamsSafe() || {}; if (!p.trade_start && !p.trade_end) writeHours('09:30', '16:00'); else renderHours(); return; }
+  const [a, b] = v ? v.split('-') : ['', '']; writeHours(a, b === '24:00' ? '' : b); });
+$('#hrsCustom').addEventListener('change', () => { $('#f_hrs').value = 'custom'; writeHours($('#f_hrs_a').value, $('#f_hrs_b').value); });
 $('#f_source').addEventListener('change', renderSides);
 $('#pboxBody').addEventListener('input', e => { const el = e.target.closest('[data-pk]'); if (el) writeParamBox(el); });
 $('#pboxBody').addEventListener('change', e => { const el = e.target.closest('input[type=checkbox][data-pk]'); if (el) writeParamBox(el); });
