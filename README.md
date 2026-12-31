@@ -198,6 +198,10 @@ The Strategy card reads the code and shows two panels, updated as the code chang
   not repeated. A change goes into Params, and on Save into the code's default line, so it works even for code that
   ignores Params. Settings that share a line (`"fast": 4, "slow": 6`) are shown greyed: change those in the code.
 
+A script that picks its own contracts (`ctx.pick_option`, `option_chain`, `open_spread`) gets a note under Data source.
+On a stock source it says the candles are the underlying's price and the orders are the script's contracts (keep it that
+way). On an *Option (auto contract)* source it warns that the script would run on one hub-picked contract's candles instead.
+
 For option scripts on stock candles, the take profit / stop loss line says the % is of the option's own price instead of
 showing a $ amount worked out from the stock.
 

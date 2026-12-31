@@ -108,6 +108,9 @@ textarea{font-family:var(--mono);font-size:12.5px;resize:vertical}
 .rules-b .rw{display:inline-block;font:600 11px var(--mono);letter-spacing:.04em;padding:1px 7px;border-radius:6px;margin-right:6px;vertical-align:1px}
 .rules-b .rw.in{background:#dff5ea;color:#13734a}.rules-b .rw.out{background:#fde4e1;color:#b3261e}.rules-b .rw.nt{background:#eceae4;color:#55524b}
 .pbox{margin:2px 0 6px}
+.src-note{margin:-2px 0 12px;padding:9px 13px;border-radius:12px;background:#eef4fb;color:#2c4a6b;font-size:12.5px;line-height:1.5;border:1px solid #d6e3f2}
+.src-note.warn{background:#fdf3dc;color:#7a5600;border-color:#f0dca6}
+.src-note code{font-size:11.5px}
 .pbox-b{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px;margin:6px 0 4px}
 .pp{display:flex;flex-direction:column;gap:3px;min-width:0}.pp label[for]{font-size:13px;color:var(--muted)}
 .pp input[type=number],.pp input[type=text]{width:100%}
@@ -834,6 +837,7 @@ body.side-collapsed aside .slist[hidden]{display:flex!important}
       <div><label>Lookback bars</label><input id="f_lookback" type="number" min="20" max="5000" value="300"></div>
       <label class="toggle" title="Run automatically on every candle close"><input type="checkbox" id="f_enabled"><span class="sw"></span><span>Live</span></label>
     </div>
+    <div class="src-note" id="optSrcHint" hidden></div>
     <details class="rules" id="rulesBox" open hidden><summary><span class="fees-h" id="rulesTitle">Buy / sell rules</span> <small id="rulesSub"></small></summary><div class="rules-b" id="rulesBody"></div></details>
     <div class="fees-h"><span id="osTitle">Order size</span> <small id="osSub">(what each order trades; kept in Params as <code>qty</code> or <code>order_amount</code>)</small></div>
     <div class="osize">
@@ -1719,7 +1723,7 @@ function writeParamBox(el){
   if (v === undefined || v === x.def) delete p[k]; else p[k] = v;
   $('#f_params').value = JSON.stringify(p, null, 2);
 }
-function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); } catch(e) { console.error(e); } }
+function refreshScriptInfo(){ try { const code = editor.get(); renderRules(code); renderParamBox(); optSourceNote(); } catch(e) { console.error(e); } }
 function refreshTpsl(){
   const code = editor.get(), params = readParamsSafe() || {};
   TPSL = {tp: findRiskKey(TP_KEYS, code, params), sl: findRiskKey(SL_KEYS, code, params)};
@@ -1943,6 +1947,24 @@ function updateSymbolHint(){
   const src = (META?.sources || []).find(x => x.id === $('#f_source').value);
   $('#f_symbol').placeholder = src ? src.example : '';
   $('#autoOptHint').hidden = !/_option_auto$/.test($('#f_source').value);
+  optSourceNote();
+}
+// option scripts that pick their own contracts: say what the candles are, and warn on an auto-contract source
+function optSourceNote(){
+  const el = $('#optSrcHint'), code = editor ? editor.get() : '', src = $('#f_source').value;
+  const picks = /def\s+on_bar/.test(code) && /\b(pick_option|option_chain|open_spread)\s*\(/.test(code);
+  const sym = esc(($('#f_symbol').value || 'the underlying').toUpperCase()), lab = esc((($('#f_source').selectedOptions[0] || {}).textContent || src));
+  const stockSrc = /_stock$/.test(src), auto = /_option_auto$/.test(src);
+  el.hidden = !(picks && (stockSrc || auto));
+  if (el.hidden) return;
+  el.classList.toggle('warn', auto);
+  el.innerHTML = stockSrc
+    ? `<b>Option script on ${sym} candles.</b> ${lab} gives ${sym}'s own price, which the script only watches to decide when to trade. `
+      + `Its orders are the call and put contracts it picks itself with <code>ctx.pick_option</code>, counted ×100 in Order records. `
+      + `Keep this source: an <i>Option (auto contract)</i> source would run it on one option's candles instead.`
+    : `<b>This script picks its own contracts</b> (<code>ctx.pick_option</code>), but ${lab} runs it on the candles of one contract the hub picks, `
+      + `a ${esc(String((readParamsSafe() || {}).option_side || 'call'))} only, so its indicators would use that option's price. `
+      + `Choose the stock source (e.g. <i>Tiger Stock</i>) with ${sym} in Symbol.`;
 }
 function renderStatus(){
   const s = LIST.find(x => x.id === CUR);
@@ -3612,7 +3634,7 @@ $('#tpMode').addEventListener('click', e => { const b = e.target.closest('button
 $('#f_sl').addEventListener('input', () => writeTpsl('sl'));
 $('#f_tp_on').addEventListener('change', () => writeTpslOn('tp'));
 $('#f_sl_on').addEventListener('change', () => writeTpslOn('sl'));
-$('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint);
+$('#f_source').addEventListener('change', sizeHint); $('#f_symbol').addEventListener('input', sizeHint); $('#f_symbol').addEventListener('input', optSourceNote);
 $('#sideFees').onclick = () => feeDialog();
 $('#sideAccts').onclick = () => accountsDialog();
 $('#accManage').onclick = () => accountsDialog();
