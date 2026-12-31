@@ -1389,7 +1389,7 @@ def execute(job: dict) -> dict:
         cash, own_pos = 0.0, 0.0
         mult = 100 if job.get("contract") else 1
         off = side_switches(job)
-        win = trading_hours(job)
+        win = trading_hours(job) or trading_sessions(job)
         try:
             with contextlib.redirect_stdout(buf):
                 for i in range(warm, len(df)):
